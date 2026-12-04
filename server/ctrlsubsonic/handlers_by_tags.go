@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strconv"
 	"time"
+	"strings"
 
 	"github.com/jinzhu/gorm"
 
@@ -272,16 +273,55 @@ func (c *Controller) ServeSearchThree(r *http.Request) *spec.Response {
 	}
 
 	// search tracks
-	var tracks []*spec.TrackRow
-	q = c.dbc.
-		Scopes(spec.LoadTrackByTags(user.ID))
-	switch {
-	case isUUID:
-		q = q.Where(`tracks.tag_brainz_id = ?`, query)
-	case isAll:
-	default:
-		q = q.Where(`tracks.tag_title LIKE ? OR tracks.tag_title_u_dec LIKE ?`, fuzzy, fuzzy)
-	}
+	// Searching tracks may match both the track title and the artist name.
+    var tracks []*spec.TrackRow
+    q = c.dbc.
+        Scopes(spec.LoadTrackByTags(user.ID))
+
+    switch {
+    case isUUID:
+        q = q.Where(`tracks.tag_brainz_id = ?`, query)
+
+    case isAll:
+        // Leave the query unrestricted.
+    default:
+        // Each word must match either the track title or one of its artists.
+        // This allows searches such as "song title artist" to match
+        // "Song Title" by "Artist".
+        prefix := strings.HasSuffix(query, "*")
+        terms := strings.Fields(strings.TrimSuffix(query, "*"))
+
+        for _, term := range terms {
+            pattern := "%" + strings.ToLower(term) + "%"
+            if prefix {
+                pattern = strings.ToLower(term) + "%"
+            }
+
+            q = q.Where(`
+                (
+                    tracks.tag_title LIKE ?
+                    OR tracks.tag_title_u_dec LIKE ?
+                    OR EXISTS (
+                        SELECT 1
+                        FROM track_credits
+                        JOIN artists ON artists.id = track_credits.artist_id
+                        WHERE track_credits.track_id = tracks.id
+                          AND track_credits.role = ?
+                          AND (
+                              artists.name LIKE ?
+                              OR artists.name_u_dec LIKE ?
+                          )
+                    )
+                )
+            `,
+                pattern,
+                pattern,
+                db.RoleArtist,
+                pattern,
+                pattern,
+            )
+        }
+    }
 	q = q.Offset(params.GetOrInt("songOffset", 0)).
 		Limit(params.GetOrInt("songCount", 20))
 	if musicFolder != "" {
