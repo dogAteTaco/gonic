@@ -81,6 +81,7 @@ func NewAlbumByFolder(f *AlbumRow) *Album {
 	if f.AlbumRating != nil {
 		a.UserRating = f.AlbumRating.Rating
 	}
+	a.Blacklisted = f.AlbumBlacklist != nil
 	if f.Cover != "" {
 		a.CoverID = f.SID()
 	} else if f.EmbeddedCoverTrackID != nil {

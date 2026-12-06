@@ -76,6 +76,7 @@ func NewAlbumByTags(a *AlbumRow, credits []*db.AlbumCredit) *Album {
 	if a.AlbumRating != nil {
 		ret.UserRating = a.AlbumRating.Rating
 	}
+	ret.Blacklisted = a.AlbumBlacklist != nil
 
 	albumArtists := filterAlbumCreditsByRole(credits, db.RoleAlbumArtist)
 	slices.SortFunc(albumArtists, func(a, b *db.AlbumCredit) int { return cmp.Compare(a.ArtistID, b.ArtistID) })

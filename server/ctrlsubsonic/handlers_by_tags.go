@@ -1023,6 +1023,22 @@ func (c *Controller) setBlacklist(r *http.Request, blacklist bool) *spec.Respons
 	params := r.Context().Value(CtxParams).(params.Params)
 	user := r.Context().Value(CtxUser).(*db.User)
 
+	for _, id := range idsOfType(params, specid.Album) {
+		entry := db.AlbumBlacklist{UserID: user.ID, AlbumID: id}
+		if blacklist {
+			if err := c.dbc.Where("user_id=? AND album_id=?", entry.UserID, entry.AlbumID).First(&entry).Error; err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					return spec.NewError(0, "find album blacklist entry: %v", err)
+				}
+				if err := c.dbc.Create(&entry).Error; err != nil {
+					return spec.NewError(0, "save album blacklist entry: %v", err)
+				}
+			}
+		} else if err := c.dbc.Where("user_id=? AND album_id=?", entry.UserID, entry.AlbumID).Delete(db.AlbumBlacklist{}).Error; err != nil {
+			return spec.NewError(0, "delete album blacklist entry: %v", err)
+		}
+	}
+
 	for _, id := range idsOfType(params, specid.Artist) {
 		entry := db.ArtistBlacklist{UserID: user.ID, ArtistID: id}
 		if blacklist {

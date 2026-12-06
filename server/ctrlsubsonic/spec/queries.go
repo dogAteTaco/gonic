@@ -144,7 +144,8 @@ func AlbumWithUserData(userID int) func(*gorm.DB) *gorm.DB {
 	return func(q *gorm.DB) *gorm.DB {
 		return q.
 			Preload("AlbumStar", "user_id=?", userID).
-			Preload("AlbumRating", "user_id=?", userID)
+			Preload("AlbumRating", "user_id=?", userID).
+			Preload("AlbumBlacklist", "user_id=?", userID)
 	}
 }
 

@@ -422,6 +422,7 @@ type Album struct {
 	Tracks               []*Track
 	AlbumStar            *AlbumStar
 	AlbumRating          *AlbumRating
+	AlbumBlacklist       *AlbumBlacklist
 	DiscTitles           []*AlbumDiscTitle
 }
 
@@ -546,6 +547,11 @@ type AlbumRating struct {
 	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
 	AlbumID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES albums(id) ON DELETE CASCADE"`
 	Rating  int `gorm:"not null; check:(rating >= 1 AND rating <= 5)"`
+}
+
+type AlbumBlacklist struct {
+	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	AlbumID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES albums(id) ON DELETE CASCADE"`
 }
 
 type ArtistStar struct {

@@ -36,6 +36,7 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 
 	blacklistParams := url.Values{
 		"id":       {f.trackAB1.SID().String()},
+		"albumId":  {f.albumAB.SID().String()},
 		"artistId": {f.artistB.SID().String()},
 	}
 	f.query(t, f.contr.ServeBlacklist, f.admin, blacklistParams)
@@ -48,6 +49,10 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 	artistResponse := f.contr.ServeGetArtist(req)
 	require.True(t, artistResponse.Artist.Blacklisted)
 
+	_, req = makeHTTPMock(url.Values{"id": {f.albumAB.SID().String()}}, f.admin)
+	albumResponse := f.contr.ServeGetAlbum(req)
+	require.True(t, albumResponse.Album.Blacklisted)
+
 	_, req = makeHTTPMock(url.Values{"id": {f.trackAB1.SID().String()}}, f.alt)
 	trackResponse = f.contr.ServeGetSong(req)
 	require.False(t, trackResponse.Track.Blacklisted)
@@ -56,11 +61,21 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 	artistResponse = f.contr.ServeGetArtist(req)
 	require.False(t, artistResponse.Artist.Blacklisted)
 
+	_, req = makeHTTPMock(url.Values{"id": {f.albumAB.SID().String()}}, f.alt)
+	albumResponse = f.contr.ServeGetAlbum(req)
+	require.False(t, albumResponse.Album.Blacklisted)
+
 	var artistBTrackIDs []int
 	require.NoError(t, f.dbc.Model(db.TrackCredit{}).
 		Where("artist_id=? AND role=?", f.artistB.ID, db.RoleArtist).
 		Pluck("track_id", &artistBTrackIDs).Error)
 	require.NotEmpty(t, artistBTrackIDs)
+
+	var albumABTrackIDs []int
+	require.NoError(t, f.dbc.Model(db.Track{}).
+		Where("album_id=?", f.albumAB.ID).
+		Pluck("id", &albumABTrackIDs).Error)
+	require.NotEmpty(t, albumABTrackIDs)
 
 	randomTrackIDs := func(user *db.User) map[int]bool {
 		_, req := makeHTTPMock(url.Values{"size": {"100"}}, user)
@@ -75,6 +90,9 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 
 	adminTrackIDs := randomTrackIDs(f.admin)
 	require.NotContains(t, adminTrackIDs, f.trackAB1.ID)
+	for _, id := range albumABTrackIDs {
+		require.NotContains(t, adminTrackIDs, id)
+	}
 	for _, id := range artistBTrackIDs {
 		require.NotContains(t, adminTrackIDs, id)
 	}
@@ -94,8 +112,15 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 	artistResponse = f.contr.ServeGetArtist(req)
 	require.False(t, artistResponse.Artist.Blacklisted)
 
+	_, req = makeHTTPMock(url.Values{"id": {f.albumAB.SID().String()}}, f.admin)
+	albumResponse = f.contr.ServeGetAlbum(req)
+	require.False(t, albumResponse.Album.Blacklisted)
+
 	adminTrackIDs = randomTrackIDs(f.admin)
 	require.Contains(t, adminTrackIDs, f.trackAB1.ID)
+	for _, id := range albumABTrackIDs {
+		require.Contains(t, adminTrackIDs, id)
+	}
 	for _, id := range artistBTrackIDs {
 		require.Contains(t, adminTrackIDs, id)
 	}

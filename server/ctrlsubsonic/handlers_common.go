@@ -335,6 +335,10 @@ func (c *Controller) ServeGetRandomSongs(r *http.Request) *spec.Response {
 			WHERE track_blacklists.track_id=tracks.id AND track_blacklists.user_id=?
 		)`, user.ID).
 		Where(`NOT EXISTS (
+			SELECT 1 FROM album_blacklists
+			WHERE album_blacklists.album_id=tracks.album_id AND album_blacklists.user_id=?
+		)`, user.ID).
+		Where(`NOT EXISTS (
 			SELECT 1 FROM track_credits
 			JOIN artist_blacklists ON artist_blacklists.artist_id=track_credits.artist_id
 			WHERE track_credits.track_id=tracks.id
