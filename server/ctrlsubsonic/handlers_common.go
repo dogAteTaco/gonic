@@ -330,6 +330,17 @@ func (c *Controller) ServeGetRandomSongs(r *http.Request) *spec.Response {
 		Scopes(spec.LoadTrackByTags(user.ID)).
 		Limit(params.GetOrInt("size", 10)).
 		Joins("JOIN albums ON tracks.album_id=albums.id").
+		Where(`NOT EXISTS (
+			SELECT 1 FROM track_blacklists
+			WHERE track_blacklists.track_id=tracks.id AND track_blacklists.user_id=?
+		)`, user.ID).
+		Where(`NOT EXISTS (
+			SELECT 1 FROM track_credits
+			JOIN artist_blacklists ON artist_blacklists.artist_id=track_credits.artist_id
+			WHERE track_credits.track_id=tracks.id
+				AND track_credits.role=?
+				AND artist_blacklists.user_id=?
+		)`, db.RoleArtist, user.ID).
 		Order(gorm.Expr("random()"))
 	if year, err := params.GetInt("fromYear"); err == nil {
 		q = q.Where("albums.tag_year >= ?", year)

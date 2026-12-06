@@ -8,8 +8,8 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"time"
 	"strings"
+	"time"
 
 	"github.com/jinzhu/gorm"
 
@@ -923,7 +923,7 @@ func getSimilarSongsFromAlbum(c *Controller, id specid.ID, params params.Params,
 	return trackChildren, nil
 }
 
-func starIDsOfType(p params.Params, typ specid.IDT) []int {
+func idsOfType(p params.Params, typ specid.IDT) []int {
 	var ids []specid.ID
 	ids = append(ids, p.GetOrIDList("id", nil)...)
 	ids = append(ids, p.GetOrIDList("albumId", nil)...)
@@ -944,7 +944,7 @@ func (c *Controller) ServeStar(r *http.Request) *spec.Response {
 	user := r.Context().Value(CtxUser).(*db.User)
 
 	stardate := time.Now()
-	for _, id := range starIDsOfType(params, specid.Album) {
+	for _, id := range idsOfType(params, specid.Album) {
 		var albumstar db.AlbumStar
 		if err := c.dbc.Where("user_id=? AND album_id=?", user.ID, id).First(&albumstar).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "find album star: %v", err)
@@ -957,7 +957,7 @@ func (c *Controller) ServeStar(r *http.Request) *spec.Response {
 		}
 	}
 
-	for _, id := range starIDsOfType(params, specid.Artist) {
+	for _, id := range idsOfType(params, specid.Artist) {
 		var artiststar db.ArtistStar
 		if err := c.dbc.Where("user_id=? AND artist_id=?", user.ID, id).First(&artiststar).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "find artist star: %v", err)
@@ -970,7 +970,7 @@ func (c *Controller) ServeStar(r *http.Request) *spec.Response {
 		}
 	}
 
-	for _, id := range starIDsOfType(params, specid.Track) {
+	for _, id := range idsOfType(params, specid.Track) {
 		var trackstar db.TrackStar
 		if err := c.dbc.Where("user_id=? AND track_id=?", user.ID, id).First(&trackstar).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "find track star: %v", err)
@@ -990,21 +990,68 @@ func (c *Controller) ServeUnstar(r *http.Request) *spec.Response {
 	params := r.Context().Value(CtxParams).(params.Params)
 	user := r.Context().Value(CtxUser).(*db.User)
 
-	for _, id := range starIDsOfType(params, specid.Album) {
+	for _, id := range idsOfType(params, specid.Album) {
 		if err := c.dbc.Where("user_id=? AND album_id=?", user.ID, id).Delete(db.AlbumStar{}).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "delete album star: %v", err)
 		}
 	}
 
-	for _, id := range starIDsOfType(params, specid.Artist) {
+	for _, id := range idsOfType(params, specid.Artist) {
 		if err := c.dbc.Where("user_id=? AND artist_id=?", user.ID, id).Delete(db.ArtistStar{}).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "delete artist star: %v", err)
 		}
 	}
 
-	for _, id := range starIDsOfType(params, specid.Track) {
+	for _, id := range idsOfType(params, specid.Track) {
 		if err := c.dbc.Where("user_id=? AND track_id=?", user.ID, id).Delete(db.TrackStar{}).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 			return spec.NewError(0, "delete track star: %v", err)
+		}
+	}
+
+	return spec.NewResponse()
+}
+
+func (c *Controller) ServeBlacklist(r *http.Request) *spec.Response {
+	return c.setBlacklist(r, true)
+}
+
+func (c *Controller) ServeUnblacklist(r *http.Request) *spec.Response {
+	return c.setBlacklist(r, false)
+}
+
+func (c *Controller) setBlacklist(r *http.Request, blacklist bool) *spec.Response {
+	params := r.Context().Value(CtxParams).(params.Params)
+	user := r.Context().Value(CtxUser).(*db.User)
+
+	for _, id := range idsOfType(params, specid.Artist) {
+		entry := db.ArtistBlacklist{UserID: user.ID, ArtistID: id}
+		if blacklist {
+			if err := c.dbc.Where("user_id=? AND artist_id=?", entry.UserID, entry.ArtistID).First(&entry).Error; err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					return spec.NewError(0, "find artist blacklist entry: %v", err)
+				}
+				if err := c.dbc.Create(&entry).Error; err != nil {
+					return spec.NewError(0, "save artist blacklist entry: %v", err)
+				}
+			}
+		} else if err := c.dbc.Where("user_id=? AND artist_id=?", entry.UserID, entry.ArtistID).Delete(db.ArtistBlacklist{}).Error; err != nil {
+			return spec.NewError(0, "delete artist blacklist entry: %v", err)
+		}
+	}
+
+	for _, id := range idsOfType(params, specid.Track) {
+		entry := db.TrackBlacklist{UserID: user.ID, TrackID: id}
+		if blacklist {
+			if err := c.dbc.Where("user_id=? AND track_id=?", entry.UserID, entry.TrackID).First(&entry).Error; err != nil {
+				if !errors.Is(err, gorm.ErrRecordNotFound) {
+					return spec.NewError(0, "find track blacklist entry: %v", err)
+				}
+				if err := c.dbc.Create(&entry).Error; err != nil {
+					return spec.NewError(0, "save track blacklist entry: %v", err)
+				}
+			}
+		} else if err := c.dbc.Where("user_id=? AND track_id=?", entry.UserID, entry.TrackID).Delete(db.TrackBlacklist{}).Error; err != nil {
+			return spec.NewError(0, "delete track blacklist entry: %v", err)
 		}
 	}
 

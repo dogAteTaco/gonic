@@ -169,6 +169,8 @@ func New(dbc *db.DB, scannr *scanner.Scanner, scanNonAdmin bool, musicPaths []Mu
 	// star / rating
 	c.Handle("/star", chain(resp(c.ServeStar)))
 	c.Handle("/unstar", chain(resp(c.ServeUnstar)))
+	c.Handle("/blacklist", chain(resp(c.ServeBlacklist)))
+	c.Handle("/unblacklist", chain(resp(c.ServeUnblacklist)))
 	c.Handle("/setRating", chain(resp(c.ServeSetRating)))
 
 	// podcasts

@@ -162,6 +162,7 @@ func NewTrackByTags(client string, t *TrackRow, album *db.Album) *TrackChild {
 	if t.TrackStar != nil {
 		ret.Starred = &t.TrackStar.StarDate
 	}
+	ret.Blacklisted = t.TrackBlacklist != nil
 	if t.TrackRating != nil {
 		ret.UserRating = t.TrackRating.Rating
 	}
@@ -273,6 +274,7 @@ func NewArtistByTags(a *ArtistRow) *Artist {
 	if a.ArtistStar != nil {
 		r.Starred = &a.ArtistStar.StarDate
 	}
+	r.Blacklisted = a.ArtistBlacklist != nil
 	if a.ArtistRating != nil {
 		r.UserRating = a.ArtistRating.Rating
 	}

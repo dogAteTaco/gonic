@@ -228,13 +228,14 @@ func (db *DB) SetSetting(key SettingKey, value string) error {
 }
 
 type Artist struct {
-	ID            int    `gorm:"primary_key"`
-	Name          string `gorm:"not null; index"`
-	NameUDec      string `sql:"default: null"`
-	MusicBrainzID string `sql:"default: ''" gorm:"not null"`
-	ArtistStar    *ArtistStar
-	ArtistRating  *ArtistRating
-	Info          *ArtistInfo `gorm:"foreignkey:id"`
+	ID              int    `gorm:"primary_key"`
+	Name            string `gorm:"not null; index"`
+	NameUDec        string `sql:"default: null"`
+	MusicBrainzID   string `sql:"default: ''" gorm:"not null"`
+	ArtistStar      *ArtistStar
+	ArtistRating    *ArtistRating
+	ArtistBlacklist *ArtistBlacklist
+	Info            *ArtistInfo `gorm:"foreignkey:id"`
 }
 
 func (a *Artist) SID() *specid.ID {
@@ -308,9 +309,10 @@ type Track struct {
 
 	HasEmbeddedCover bool
 
-	TrackStar   *TrackStar
-	TrackRating *TrackRating
-	Play        *TrackPlay
+	TrackStar      *TrackStar
+	TrackRating    *TrackRating
+	TrackBlacklist *TrackBlacklist
+	Play           *TrackPlay
 }
 
 func (t *Track) AudioLength() int       { return t.Length }
@@ -558,10 +560,20 @@ type ArtistRating struct {
 	Rating   int `gorm:"not null; check:(rating >= 1 AND rating <= 5)"`
 }
 
+type ArtistBlacklist struct {
+	UserID   int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	ArtistID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES artists(id) ON DELETE CASCADE"`
+}
+
 type TrackStar struct {
 	UserID   int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
 	TrackID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES tracks(id) ON DELETE CASCADE"`
 	StarDate time.Time
+}
+
+type TrackBlacklist struct {
+	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	TrackID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES tracks(id) ON DELETE CASCADE"`
 }
 
 type TrackRating struct {

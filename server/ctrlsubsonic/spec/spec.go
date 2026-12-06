@@ -281,6 +281,7 @@ type TrackChild struct {
 
 	// star / rating
 	Starred       *time.Time `xml:"starred,attr,omitempty"         json:"starred,omitempty"`
+	Blacklisted   bool       `xml:"blacklisted,attr,omitempty"     json:"blacklisted,omitempty"`
 	UserRating    int        `xml:"userRating,attr,omitempty"      json:"userRating,omitempty"`
 	AverageRating float64    `xml:"averageRating,attr,omitempty"   json:"averageRating,omitempty"`
 
@@ -308,6 +309,7 @@ type Artist struct {
 	Albums         []*Album   `xml:"album,omitempty"             json:"album,omitempty"`
 	// star / rating
 	Starred       *time.Time `xml:"starred,attr,omitempty"       json:"starred,omitempty"`
+	Blacklisted   bool       `xml:"blacklisted,attr,omitempty"   json:"blacklisted,omitempty"`
 	UserRating    int        `xml:"userRating,attr,omitempty"    json:"userRating,omitempty"`
 	AverageRating float64    `xml:"averageRating,attr,omitempty" json:"averageRating,omitempty"`
 }

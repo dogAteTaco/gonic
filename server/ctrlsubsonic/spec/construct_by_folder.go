@@ -188,6 +188,7 @@ func NewTCTrackByFolder(t *TrackRow, parent *db.Album) *TrackChild {
 	if t.TrackStar != nil {
 		trCh.Starred = &t.TrackStar.StarDate
 	}
+	trCh.Blacklisted = t.TrackBlacklist != nil
 	if t.TrackRating != nil {
 		trCh.UserRating = t.TrackRating.Rating
 	}
