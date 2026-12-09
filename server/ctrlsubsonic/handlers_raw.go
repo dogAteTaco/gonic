@@ -288,6 +288,9 @@ func (c *Controller) ServeStream(w http.ResponseWriter, r *http.Request) *spec.R
 	if err != nil {
 		return spec.NewError(0, "error looking up id %s: %v", id, err)
 	}
+	if track, ok := file.(*db.Track); ok && track.CurrentlyUnavailable {
+		return spec.NewError(70, "track is currently unavailable")
+	}
 
 	audioFile, ok := file.(db.AudioFile)
 	if !ok {

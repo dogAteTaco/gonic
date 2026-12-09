@@ -1,6 +1,15 @@
 {{ component "layout" . }}
 {{ component "layout_user" . }}
 
+{{ if .UnavailableMusic }}
+{{ component "block" (props . "Icon" "folder-tree" "Name" "unavailable music" "Desc" "these tracks were not found during the last scan; their library records and user data are preserved") }}
+    {{ range .UnavailableMusic }}
+        <p class="text-left">{{ .RootDir }}: {{ .Count }} unavailable tracks</p>
+    {{ end }}
+    {{ component "link" (props . "To" (path "/admin/delete_unavailable")) }}delete unavailable tracks{{ end }}
+{{ end }}
+{{ end }}
+
 {{ component "block" (props .
     "Icon" "chart-pie"
     "Name" "stats"

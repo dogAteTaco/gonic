@@ -15,7 +15,7 @@ import (
 func LoadTrackByFolder(userID int) func(*gorm.DB) *gorm.DB {
 	return func(q *gorm.DB) *gorm.DB {
 		return q.
-			Scopes(TrackWithAverageRating, TrackWithArtistCredits, TrackWithUserData(userID)).
+			Scopes(AvailableTracks, TrackWithAverageRating, TrackWithArtistCredits, TrackWithUserData(userID)).
 			Preload("Album").
 			Preload("Genres").
 			Preload("ISRCs").

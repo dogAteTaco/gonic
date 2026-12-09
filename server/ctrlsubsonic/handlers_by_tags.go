@@ -814,6 +814,7 @@ func (c *Controller) ServeGetSimilarSongsTwo(r *http.Request) *spec.Response {
 func getSimilarSongsFromTrack(c *Controller, id specid.ID, params params.Params, user *db.User, count int) ([]*spec.TrackChild, *spec.Response) {
 	var track db.Track
 	err := c.dbc.
+		Scopes(spec.AvailableTracks).
 		Preload("Album").
 		Where("id=?", id.Value).
 		First(&track).

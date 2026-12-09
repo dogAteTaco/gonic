@@ -37,7 +37,7 @@ func (c *Controller) ServeGetPlaylists(r *http.Request) *spec.Response {
 			continue
 		}
 		playlistID := playlistIDEncode(path)
-		rendered, err := playlistRender(c, params, playlist, playlistID, false)
+		rendered, _, err := playlistRender(c, params, playlist, playlistID, false)
 		if err != nil {
 			return spec.NewError(0, "error rendering playlist %q: %v", path, err)
 		}
@@ -61,7 +61,7 @@ func (c *Controller) ServeGetPlaylist(r *http.Request) *spec.Response {
 		return spec.NewError(50, "you aren't allowed to read that user's playlist")
 	}
 	sub := spec.NewResponse()
-	rendered, err := playlistRender(c, params, playlist, playlistID, true)
+	rendered, _, err := playlistRender(c, params, playlist, playlistID, true)
 	if err != nil {
 		return spec.NewError(0, "error rendering playlist: %v", err)
 	}
@@ -118,7 +118,7 @@ func (c *Controller) ServeCreateOrUpdatePlaylist(r *http.Request) *spec.Response
 	}
 
 	sub := spec.NewResponse()
-	rendered, err := playlistRender(c, params, &playlist, playlistID, true)
+	rendered, _, err := playlistRender(c, params, &playlist, playlistID, true)
 	if err != nil {
 		return spec.NewError(0, "error rendering playlist: %v", err)
 	}
@@ -157,8 +157,23 @@ func (c *Controller) ServeUpdatePlaylist(r *http.Request) *spec.Response {
 
 	// delete items
 	if indexes, err := p.GetIntList("songIndexToRemove"); err == nil {
-		sort.Sort(sort.Reverse(sort.IntSlice(indexes)))
+		_, visibleIndexes, err := playlistRender(c, p, playlist, playlistID, false)
+		if err != nil {
+			return spec.NewError(0, "error rendering playlist: %v", err)
+		}
+		remove := make(map[int]struct{}, len(indexes))
 		for _, i := range indexes {
+			if i < 0 || i >= len(visibleIndexes) {
+				return spec.NewError(10, "playlist index %d out of range", i)
+			}
+			remove[visibleIndexes[i]] = struct{}{}
+		}
+		originalIndexes := make([]int, 0, len(remove))
+		for i := range remove {
+			originalIndexes = append(originalIndexes, i)
+		}
+		sort.Sort(sort.Reverse(sort.IntSlice(originalIndexes)))
+		for _, i := range originalIndexes {
 			playlist.Items = append(playlist.Items[:i], playlist.Items[i+1:]...)
 		}
 	}
@@ -215,40 +230,37 @@ func playlistIDDecode(id specid.ID) string {
 	return string(path)
 }
 
-func playlistRender(c *Controller, params paramsp.Params, playlist *playlistp.Playlist, playlistID specid.ID, withItems bool) (*spec.Playlist, error) {
+func playlistRender(c *Controller, params paramsp.Params, playlist *playlistp.Playlist, playlistID specid.ID, withItems bool) (*spec.Playlist, []int, error) {
 	user := &db.User{}
 	if err := c.dbc.Where("id=?", playlist.UserID).Find(user).Error; err != nil {
-		return nil, fmt.Errorf("find user by id: %w", err)
+		return nil, nil, fmt.Errorf("find user by id: %w", err)
 	}
 
 	resp := &spec.Playlist{
-		ID:        playlistID,
-		Name:      playlist.Name,
-		Comment:   playlist.Comment,
-		Created:   playlist.UpdatedAt,
-		Changed:   playlist.UpdatedAt,
-		SongCount: len(playlist.Items),
-		Public:    playlist.IsPublic,
-		Owner:     user.Name,
+		ID:      playlistID,
+		Name:    playlist.Name,
+		Comment: playlist.Comment,
+		Created: playlist.UpdatedAt,
+		Changed: playlist.UpdatedAt,
+		Public:  playlist.IsPublic,
+		Owner:   user.Name,
 	}
 	if playlist.CoverPath != "" {
 		resp.CoverID = &playlistID
 	}
-	if !withItems {
-		return resp, nil
-	}
-
 	transcodeMeta := streamGetTranscodeMeta(c.dbc, user.ID, params.GetOr("c", ""))
 
 	ids := make([]specid.ID, 0, len(playlist.Items))
+	indexes := make([]int, 0, len(playlist.Items))
 	var trackIDs, podcastEpisodeIDs []int
-	for _, path := range playlist.Items {
+	for i, path := range playlist.Items {
 		id, err := specidpaths.Lookup(c.dbc, MusicPaths(c.musicPaths), c.podcastsPath, path)
 		if err != nil {
 			log.Printf("error looking up path %q: %s", path, err)
 			continue
 		}
 		ids = append(ids, *id)
+		indexes = append(indexes, i)
 		switch id.Type {
 		case specid.Track:
 			trackIDs = append(trackIDs, id.Value)
@@ -262,7 +274,7 @@ func playlistRender(c *Controller, params paramsp.Params, playlist *playlistp.Pl
 	if len(trackIDs) > 0 {
 		var tracks []*spec.TrackRow
 		if err := c.dbc.Scopes(spec.LoadTrackByFolder(user.ID)).Where("tracks.id IN (?)", trackIDs).Find(&tracks).Error; err != nil {
-			return nil, fmt.Errorf("load tracks by id: %w", err)
+			return nil, nil, fmt.Errorf("load tracks by id: %w", err)
 		}
 		for _, track := range tracks {
 			children[*track.SID()] = spec.NewTCTrackByFolder(track, track.Album)
@@ -272,24 +284,27 @@ func playlistRender(c *Controller, params paramsp.Params, playlist *playlistp.Pl
 	if len(podcastEpisodeIDs) > 0 {
 		var podcastEpisodes []*db.PodcastEpisode
 		if err := c.dbc.Preload("Podcast").Where("id IN (?)", podcastEpisodeIDs).Find(&podcastEpisodes).Error; err != nil {
-			return nil, fmt.Errorf("load podcast episodes by id: %w", err)
+			return nil, nil, fmt.Errorf("load podcast episodes by id: %w", err)
 		}
 		for _, pe := range podcastEpisodes {
 			children[*pe.SID()] = spec.NewTCPodcastEpisode(pe)
 		}
 	}
 
-	for _, id := range ids {
+	visibleIndexes := make([]int, 0, len(ids))
+	for i, id := range ids {
 		trch, ok := children[id]
 		if !ok {
 			continue
 		}
 		trch.TranscodeMeta = transcodeMeta
-		resp.Duration += trch.Duration
-		resp.List = append(resp.List, trch)
+		resp.SongCount++
+		visibleIndexes = append(visibleIndexes, indexes[i])
+		if withItems {
+			resp.Duration += trch.Duration
+			resp.List = append(resp.List, trch)
+		}
 	}
 
-	resp.SongCount = len(resp.List)
-
-	return resp, nil
+	return resp, visibleIndexes, nil
 }

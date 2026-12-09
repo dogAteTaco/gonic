@@ -241,6 +241,9 @@ func (c *Controller) ServeGetPlayQueue(r *http.Request) *spec.Response {
 				tc := spec.NewTCTrackByFolder(&track, track.Album)
 				tc.TranscodeMeta = transcodeMeta
 				sub.PlayQueue.List = append(sub.PlayQueue.List, tc)
+			} else if sub.PlayQueue.Current != nil && *sub.PlayQueue.Current == id {
+				sub.PlayQueue.Current = nil
+				sub.PlayQueue.Position = 0
 			}
 		case specid.PodcastEpisode:
 			var pe db.PodcastEpisode
@@ -390,6 +393,9 @@ func (c *Controller) ServeJukebox(r *http.Request) *spec.Response { // nolint:go
 			if err != nil {
 				return nil, fmt.Errorf("find track by id: %w", err)
 			}
+			if track, ok := r.(*db.Track); ok && track.CurrentlyUnavailable {
+				return nil, fmt.Errorf("track %s is currently unavailable", id.String())
+			}
 			paths = append(paths, r.AbsPath())
 		}
 		return paths, nil
@@ -425,6 +431,9 @@ func (c *Controller) ServeJukebox(r *http.Request) *spec.Response { // nolint:go
 					Where("id=?", id.Value).
 					Find(&track).Error; err != nil {
 					return nil, fmt.Errorf("load track: %w", err)
+				}
+				if track.ID == 0 {
+					return nil, fmt.Errorf("track %s is currently unavailable", id.String())
 				}
 				ret = append(ret, spec.NewTrackByTags(params.GetOr("c", ""), &track, track.Album))
 			case specid.InternetRadioStation:
@@ -535,6 +544,7 @@ func (c *Controller) ServeGetLyrics(r *http.Request) *spec.Response {
 
 	var track db.Track
 	err := c.dbc.
+		Scopes(spec.AvailableTracks).
 		Preload("Album").
 		Joins("JOIN track_credits ON track_credits.track_id = tracks.id AND track_credits.role = ?", db.RoleArtist).
 		Joins("JOIN artists ON artists.id = track_credits.artist_id").
@@ -593,6 +603,7 @@ func (c *Controller) ServeGetLyricsBySongID(r *http.Request) *spec.Response {
 
 	var track db.Track
 	q := c.dbc.
+		Scopes(spec.AvailableTracks).
 		Preload("Album").
 		Where("id=?", id.Value).
 		First(&track)
@@ -919,6 +930,9 @@ func (c *Controller) ServeGetNowPlaying(r *http.Request) *spec.Response {
 			Scopes(spec.LoadTrackByTags(user.ID)).
 			First(&track, play.TrackID).
 			Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue
+		}
 		if err != nil {
 			return spec.NewError(0, "find track: %v", err)
 		}

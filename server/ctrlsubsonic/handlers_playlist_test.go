@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+	"go.senan.xyz/gonic/db"
 	playlistp "go.senan.xyz/gonic/playlist"
 	"go.senan.xyz/gonic/server/ctrlsubsonic/spec"
 )
@@ -28,6 +30,49 @@ func pinPlaylistTimes(t *testing.T, f *fixture) {
 			t.Fatalf("chtimes playlist: %v", err)
 		}
 	}
+}
+
+func TestPlaylistHidesUnavailableWithoutRemovingEntries(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	var tracks []db.Track
+	require.NoError(t, f.dbc.Preload("Album").Where("album_id=?", f.albumAB.ID).Order("id").Find(&tracks).Error)
+	require.Len(t, tracks, 2)
+	path := filepath.Join("1", "availability.m3u")
+	require.NoError(t, f.contr.playlistStore.Write(path, &playlistp.Playlist{
+		UserID: f.admin.ID, Name: "availability", Items: []string{tracks[0].AbsPath(), tracks[1].AbsPath()},
+	}))
+	require.NoError(t, f.dbc.Model(&db.Track{}).Where("id=?", tracks[0].ID).UpdateColumn("currently_unavailable", true).Error)
+	id := playlistIDEncode(path).String()
+	_, req := makeHTTPMock(url.Values{"id": {id}}, f.admin)
+	got := f.contr.ServeGetPlaylist(req)
+	require.Nil(t, got.Error)
+	require.Equal(t, 1, got.Playlist.SongCount)
+	require.Len(t, got.Playlist.List, 1)
+	require.Equal(t, tracks[1].ID, got.Playlist.List[0].ID.Value)
+	_, req = makeHTTPMock(url.Values{}, f.admin)
+	list := f.contr.ServeGetPlaylists(req)
+	require.Nil(t, list.Error)
+	found := false
+	for _, entry := range list.Playlists.List {
+		if entry.ID.String() == id {
+			found = true
+			require.Equal(t, 1, entry.SongCount)
+		}
+	}
+	require.True(t, found)
+
+	_, req = makeHTTPMock(url.Values{"id": {id}, "songIndexToRemove": {"0"}}, f.admin)
+	require.Nil(t, f.contr.ServeUpdatePlaylist(req).Error)
+	saved, err := f.contr.playlistStore.Read(path)
+	require.NoError(t, err)
+	require.Equal(t, []string{tracks[0].AbsPath()}, saved.Items)
+	require.NoError(t, f.dbc.Model(&db.Track{}).Where("id=?", tracks[0].ID).UpdateColumn("currently_unavailable", false).Error)
+	_, req = makeHTTPMock(url.Values{"id": {id}}, f.admin)
+	got = f.contr.ServeGetPlaylist(req)
+	require.Nil(t, got.Error)
+	require.Len(t, got.Playlist.List, 1)
+	require.Equal(t, tracks[0].ID, got.Playlist.List[0].ID.Value)
 }
 
 func TestGetPlaylists(t *testing.T) {

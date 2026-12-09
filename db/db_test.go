@@ -40,6 +40,23 @@ func TestGetSetting(t *testing.T) {
 	require.Equal(t, value, actual)
 }
 
+func TestMigrateTrackAvailabilityExistingData(t *testing.T) {
+	t.Parallel()
+	dbc, err := New(":memory:", deps.DBDriverOptions(), false)
+	require.NoError(t, err)
+	t.Cleanup(func() { require.NoError(t, dbc.Close()) })
+	dbc.DB.DB().SetMaxOpenConns(1)
+	require.NoError(t, dbc.Exec("CREATE TABLE tracks (id INTEGER PRIMARY KEY, filename TEXT)").Error)
+	require.NoError(t, dbc.Exec("INSERT INTO tracks (id, filename) VALUES (42, 'song.flac')").Error)
+	require.NoError(t, migrateTrackAvailability(dbc.DB, MigrationContext{}))
+	require.NoError(t, migrateTrackAvailability(dbc.DB, MigrationContext{}))
+	var track Track
+	require.NoError(t, dbc.Select("id, filename, currently_unavailable, last_available").First(&track, 42).Error)
+	require.Equal(t, "song.flac", track.Filename)
+	require.False(t, track.CurrentlyUnavailable)
+	require.Nil(t, track.LastAvailable)
+}
+
 func TestPreloadManyRows(t *testing.T) {
 	t.Parallel()
 

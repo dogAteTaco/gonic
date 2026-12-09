@@ -1,0 +1,25 @@
+{{ component "layout" . }}
+{{ component "layout_user" . }}
+
+{{ component "block" (props .
+    "Icon" "folder-tree"
+    "Name" "delete unavailable tracks"
+    "Desc" "this permanently deletes these track records and their play history, favorites, ratings, blacklists, and bookmarks. music files are not deleted. reconnect missing storage and scan first if you want to keep them."
+) }}
+    <p class="text-left">{{ .UnavailableCount }} unavailable tracks:</p>
+    {{ range .UnavailableMusic }}
+        <p class="text-left">{{ .RootDir }}: {{ .Count }}</p>
+    {{ end }}
+    {{ if .IsScanning }}
+        <p>wait for the scan to finish before deleting tracks.</p>
+    {{ else if .UnavailableCount }}
+        <form action="{{ path "/admin/delete_unavailable_do" }}" method="post">
+            <input type="hidden" name="fingerprint" value="{{ .UnavailableFingerprint }}">
+            <input type="submit" value="yes, delete unavailable tracks">
+        </form>
+    {{ end }}
+    {{ component "link" (props . "To" (path "/admin/home")) }}cancel{{ end }}
+{{ end }}
+
+{{ end }}
+{{ end }}

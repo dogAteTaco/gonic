@@ -48,6 +48,120 @@ func TestTableCounts(t *testing.T) {
 	assert.Equal(t, artists, 3)                                         // not all artists
 }
 
+func TestUnavailableMusicPreservesUserData(t *testing.T) {
+	t.Parallel()
+	m := mockfs.NewWithDirs(t, []string{"drive", "other"})
+	m.AddItemsPrefix("drive")
+	m.AddItemsPrefix("other")
+	m.AddCover("drive/empty/cover.jpg")
+	m.ScanAndClean()
+
+	var track db.Track
+	require.NoError(t, m.DB().Joins("JOIN albums ON albums.id=tracks.album_id").
+		Where("albums.root_dir=? AND tracks.filename=?", filepath.Join(m.TmpDir(), "drive"), "track-0.flac").
+		First(&track).Error)
+	require.NotNil(t, track.LastAvailable)
+	var album db.Album
+	require.NoError(t, m.DB().First(&album, track.AlbumID).Error)
+	var credit db.TrackCredit
+	require.NoError(t, m.DB().Where("track_id=?", track.ID).First(&credit).Error)
+	var user db.User
+	require.NoError(t, m.DB().First(&user).Error)
+	var emptyAlbum db.Album
+	require.NoError(t, m.DB().Where("root_dir=? AND right_path=?", filepath.Join(m.TmpDir(), "drive"), "empty").First(&emptyAlbum).Error)
+
+	records := []any{
+		&db.TrackPlay{UserID: user.ID, TrackID: track.ID, Count: 7},
+		&db.TrackStar{UserID: user.ID, TrackID: track.ID},
+		&db.TrackBlacklist{UserID: user.ID, TrackID: track.ID},
+		&db.TrackRating{UserID: user.ID, TrackID: track.ID, Rating: 4},
+		&db.AlbumStar{UserID: user.ID, AlbumID: album.ID},
+		&db.AlbumBlacklist{UserID: user.ID, AlbumID: album.ID},
+		&db.AlbumRating{UserID: user.ID, AlbumID: album.ID, Rating: 4},
+		&db.AlbumStar{UserID: user.ID, AlbumID: emptyAlbum.ID},
+		&db.AlbumBlacklist{UserID: user.ID, AlbumID: emptyAlbum.ID},
+		&db.ArtistStar{UserID: user.ID, ArtistID: credit.ArtistID},
+		&db.ArtistBlacklist{UserID: user.ID, ArtistID: credit.ArtistID},
+		&db.ArtistRating{UserID: user.ID, ArtistID: credit.ArtistID, Rating: 4},
+		&db.Bookmark{UserID: user.ID, EntryID: track.ID, EntryIDType: db.BookmarkEntryTrack},
+	}
+	for _, record := range records {
+		require.NoError(t, m.DB().Create(record).Error)
+	}
+
+	drive := filepath.Join(m.TmpDir(), "drive")
+	disconnected := filepath.Join(m.TmpDir(), "disconnected")
+	require.NoError(t, os.Rename(drive, disconnected))
+	_, err := m.ScanAndCleanErr()
+	require.Error(t, err)
+	var missing db.Track
+	require.NoError(t, m.DB().First(&missing, track.ID).Error)
+	require.True(t, missing.CurrentlyUnavailable)
+	require.NotNil(t, missing.LastAvailable)
+	require.True(t, track.LastAvailable.Equal(*missing.LastAvailable))
+
+	// A disconnected mount can also leave an empty, readable mount point.
+	require.NoError(t, os.Mkdir(drive, 0o700))
+	m.ScanAndClean()
+	for _, record := range records {
+		require.NoError(t, m.DB().Where(record).First(record).Error, "%T", record)
+	}
+	var available int
+	require.NoError(t, m.DB().Model(&db.Track{}).Joins("JOIN albums ON albums.id=tracks.album_id").
+		Where("albums.root_dir=? AND tracks.currently_unavailable=?", filepath.Join(m.TmpDir(), "other"), false).Count(&available).Error)
+	require.Equal(t, 27, available)
+
+	require.NoError(t, os.Remove(drive))
+	require.NoError(t, os.Rename(disconnected, drive))
+	m.ScanAndClean()
+	var restored db.Track
+	require.NoError(t, m.DB().First(&restored, track.ID).Error)
+	require.False(t, restored.CurrentlyUnavailable)
+	require.NotNil(t, restored.LastAvailable)
+	require.False(t, restored.LastAvailable.Before(*missing.LastAvailable))
+	for _, record := range records {
+		require.NoError(t, m.DB().Where(record).First(record).Error, "%T", record)
+	}
+}
+
+func TestRenamedTrackCreatesNewRecord(t *testing.T) {
+	t.Parallel()
+	m := mockfs.New(t)
+	m.SetTrack("artist/album/old.flac", func(info *mockfs.TagInfo) {
+		normtag.Set(info.Tags, normtag.Title, "song")
+	})
+	m.ScanAndClean()
+	var original db.Track
+	require.NoError(t, m.DB().Where("filename=?", "old.flac").First(&original).Error)
+	m.Move("artist/album/old.flac", "artist/album/new.flac")
+	m.ScanAndClean()
+	var old, renamed db.Track
+	require.NoError(t, m.DB().First(&old, original.ID).Error)
+	require.True(t, old.CurrentlyUnavailable)
+	require.NoError(t, m.DB().Where("filename=?", "new.flac").First(&renamed).Error)
+	require.False(t, renamed.CurrentlyUnavailable)
+	require.NotEqual(t, old.ID, renamed.ID)
+}
+
+func TestUncreditedArtistUserDataRetained(t *testing.T) {
+	t.Parallel()
+	m := mockfs.New(t)
+	var user db.User
+	require.NoError(t, m.DB().First(&user).Error)
+	artist := db.Artist{Name: "saved artist"}
+	require.NoError(t, m.DB().Create(&artist).Error)
+	star := db.ArtistStar{UserID: user.ID, ArtistID: artist.ID}
+	blacklist := db.ArtistBlacklist{UserID: user.ID, ArtistID: artist.ID}
+	require.NoError(t, m.DB().Create(&star).Error)
+	require.NoError(t, m.DB().Create(&blacklist).Error)
+
+	m.ScanAndClean()
+
+	require.NoError(t, m.DB().First(&artist, artist.ID).Error)
+	require.NoError(t, m.DB().First(&star).Error)
+	require.NoError(t, m.DB().First(&blacklist).Error)
+}
+
 func TestWithExcludePattern(t *testing.T) {
 	t.Parallel()
 	m := mockfs.NewWithExcludePattern(t, "\\/artist-1\\/|track-0.flac$")
@@ -81,17 +195,20 @@ func TestIgnoreMarker(t *testing.T) {
 
 	var tracks int
 	assert.NoError(t, m.DB().Model(&db.Track{}).Count(&tracks).Error)
-	assert.Equal(t, 15, tracks)
+	assert.Equal(t, 27, tracks)
+	var unavailable int
+	assert.NoError(t, m.DB().Model(&db.Track{}).Where("currently_unavailable=?", true).Count(&unavailable).Error)
+	assert.Equal(t, 12, unavailable)
 
 	var albums int
 	assert.NoError(t, m.DB().Model(&db.Album{}).Count(&albums).Error)
-	assert.Equal(t, 8, albums)
+	assert.Equal(t, 13, albums)
 
 	var artists int
 	assert.NoError(t, m.DB().Model(&db.Artist{}).Count(&artists).Error)
-	assert.Equal(t, 2, artists)
+	assert.Equal(t, 3, artists)
 
-	assert.Equal(t, gorm.ErrRecordNotFound, m.DB().Where("left_path=? AND right_path=?", "artist-1/", "album-0").Find(&db.Album{}).Error) // nested folder is ignored too
+	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-1"+string(os.PathSeparator), "album-0").Find(&db.Album{}).Error)
 }
 
 func TestParentID(t *testing.T) {
@@ -153,7 +270,7 @@ func TestCoverBeforeTracks(t *testing.T) {
 }
 
 // https://github.com/sentriz/gonic/issues/638
-func TestAlbumArtistsClearedWhenFolderLosesTracks(t *testing.T) {
+func TestAlbumArtistsRetainedWhenFolderLosesTracks(t *testing.T) {
 	t.Parallel()
 	m := mockfs.New(t)
 
@@ -179,7 +296,7 @@ func TestAlbumArtistsClearedWhenFolderLosesTracks(t *testing.T) {
 
 	var postAlbumArtistCount int
 	require.NoError(t, m.DB().Model(db.AlbumCredit{}).Where("role=?", db.RoleAlbumArtist).Count(&postAlbumArtistCount).Error)
-	require.Equal(t, 1, postAlbumArtistCount)
+	require.Equal(t, 2, postAlbumArtistCount)
 }
 
 func TestUpdatedTags(t *testing.T) {
@@ -260,35 +377,35 @@ func genreStrings(album db.Album) []string {
 	return strs
 }
 
-func TestDeleteAlbum(t *testing.T) {
+func TestMissingAlbumRetained(t *testing.T) {
 	t.Parallel()
 	m := mockfs.New(t)
 
 	m.AddItems()
 	m.ScanAndClean()
 
-	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2/", "album-2").Find(&db.Album{}).Error) // album exists
+	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2"+string(os.PathSeparator), "album-2").Find(&db.Album{}).Error)
 
 	m.RemoveAll("artist-2/album-2")
 	m.ScanAndClean()
 
-	assert.Equal(t, m.DB().Where("left_path=? AND right_path=?", "artist-2/", "album-2").Find(&db.Album{}).Error, gorm.ErrRecordNotFound) // album doesn't exist
+	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2"+string(os.PathSeparator), "album-2").Find(&db.Album{}).Error)
 }
 
-func TestDeleteArtist(t *testing.T) {
+func TestMissingArtistRetained(t *testing.T) {
 	t.Parallel()
 	m := mockfs.New(t)
 
 	m.AddItems()
 	m.ScanAndClean()
 
-	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2/", "album-2").Find(&db.Album{}).Error) // album exists
+	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2"+string(os.PathSeparator), "album-2").Find(&db.Album{}).Error)
 
 	m.RemoveAll("artist-2")
 	m.ScanAndClean()
 
-	assert.Equal(t, m.DB().Where("left_path=? AND right_path=?", "artist-2/", "album-2").Find(&db.Album{}).Error, gorm.ErrRecordNotFound) // album doesn't exist
-	assert.Equal(t, m.DB().Where("name=?", "artist-2").Find(&db.Artist{}).Error, gorm.ErrRecordNotFound)                                  // artist doesn't exist
+	assert.NoError(t, m.DB().Where("left_path=? AND right_path=?", "artist-2"+string(os.PathSeparator), "album-2").Find(&db.Album{}).Error)
+	assert.NoError(t, m.DB().Where("name=?", "artist-2").Find(&db.Artist{}).Error)
 }
 
 func TestArtistMusicBrainzID(t *testing.T) {
@@ -1023,7 +1140,7 @@ func TestAlbumAndArtistSameNameWeirdness(t *testing.T) {
 	assert.Equal(t, len(albums), 5) // root, 2 artists, 2 albums
 }
 
-func TestNoOrphanedGenres(t *testing.T) {
+func TestGenresRetainedForMissingDirectories(t *testing.T) {
 	t.Parallel()
 	m := mockfs.New(t)
 
@@ -1041,11 +1158,11 @@ func TestNoOrphanedGenres(t *testing.T) {
 
 	var genreCount int
 	assert.NoError(t, m.DB().Model(&db.Genre{}).Count(&genreCount).Error)
-	assert.Equal(t, 0, genreCount)
+	assert.Equal(t, 8, genreCount)
 }
 
 // https://github.com/sentriz/gonic/issues/466
-func TestNoOrphanedGenresButOnlyDeleteTracks(t *testing.T) {
+func TestGenresRetainedForMissingTracks(t *testing.T) {
 	t.Parallel()
 	m := mockfs.New(t)
 
@@ -1064,19 +1181,19 @@ func TestNoOrphanedGenresButOnlyDeleteTracks(t *testing.T) {
 
 	var tracks []*db.Track
 	assert.NoError(t, m.DB().Find(&tracks).Error)
-	assert.Len(t, tracks, 0)
+	assert.Len(t, tracks, 27)
 
 	var genres []*db.Genre
 	assert.NoError(t, m.DB().Find(&genres).Error)
-	assert.Len(t, genres, 0)
+	assert.Len(t, genres, 1)
 
 	var trackGenres []*db.TrackGenre
 	assert.NoError(t, m.DB().Find(&trackGenres).Error)
-	assert.Len(t, trackGenres, 0)
+	assert.Len(t, trackGenres, 1)
 
 	var albumGenres []*db.AlbumGenre
 	assert.NoError(t, m.DB().Find(&albumGenres).Error)
-	assert.Len(t, albumGenres, 0)
+	assert.Len(t, albumGenres, 1)
 }
 
 func TestMultiArtistSupport(t *testing.T) {
@@ -1140,15 +1257,16 @@ func TestMultiArtistSupport(t *testing.T) {
 	m.ScanAndClean()
 
 	assert.NoError(t, m.DB().Joins("JOIN album_credits ON album_credits.artist_id=artists.id AND album_credits.role='albumartist'").Group("artists.id").Find(&artists).Error)
-	assert.Len(t, artists, 2) // alan, liz
+	assert.Len(t, artists, 3)
 
 	assert.NoError(t, m.DB().Where("role=?", db.RoleAlbumArtist).Find(&albumArtists).Error)
-	assert.Len(t, albumArtists, 3)
+	assert.Len(t, albumArtists, 4)
 
 	assert.Equal(t,
 		[]row{
 			{"Alan Vega", "Mutator;Dead Man"},
 			{"Liz Lamere", "Mutator"},
+			{"Mercury Rev", "Yerself Is Steam"},
 		},
 		state())
 }

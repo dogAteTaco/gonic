@@ -67,6 +67,16 @@ func (c *Controller) ServeHome(r *http.Request) *Response {
 	}
 
 	data.IsScanning = c.scanner.IsScanning()
+	if user.IsAdmin {
+		err = c.dbc.Model(&db.Track{}).
+			Select("albums.root_dir, COUNT(*) AS count").
+			Joins("JOIN albums ON albums.id = tracks.album_id").
+			Where("tracks.currently_unavailable = ?", true).
+			Group("albums.root_dir").Scan(&data.UnavailableMusic).Error
+		if err != nil {
+			return &Response{code: 500, err: fmt.Sprintf("error finding unavailable music: %v", err)}
+		}
+	}
 	tStr, err := c.dbc.GetSetting(db.LastScanTime)
 	if err != nil {
 		return &Response{code: 500, err: fmt.Sprintf("error getting last scan time: %v", err)}

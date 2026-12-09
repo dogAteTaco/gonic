@@ -112,6 +112,8 @@ func New(dbc *db.DB, sessDB *gormstore.Store, scanner *scanner.Scanner, podcasts
 	c.Handle("POST /update_lastfm_api_key_do", adminChain(resp(c.ServeUpdateLastFMAPIKeyDo)))
 	c.Handle("POST /start_scan_inc_do", adminChain(resp(c.ServeStartScanIncDo)))
 	c.Handle("POST /start_scan_full_do", adminChain(resp(c.ServeStartScanFullDo)))
+	c.Handle("GET /delete_unavailable", adminChain(resp(c.ServeDeleteUnavailable)))
+	c.Handle("POST /delete_unavailable_do", adminChain(resp(c.ServeDeleteUnavailableDo)))
 	c.Handle("POST /add_podcast_do", adminChain(resp(c.ServePodcastAddDo)))
 	c.Handle("POST /delete_podcast_do", adminChain(resp(c.ServePodcastDeleteDo)))
 	c.Handle("POST /download_podcast_do", adminChain(resp(c.ServePodcastDownloadDo)))
@@ -289,6 +291,9 @@ type templateData struct {
 	AllUsers                   []*db.User
 	LastScanTime               time.Time
 	IsScanning                 bool
+	UnavailableMusic           []unavailableMusic
+	UnavailableFingerprint     string
+	UnavailableCount           int
 	TranscodePreferences       []*db.TranscodePreference
 	TranscodeFormatPreferences []*db.TranscodeFormatPreference
 	TranscodeProfiles          map[string]transcode.Profile
@@ -306,6 +311,11 @@ type templateData struct {
 
 	// avatar
 	Avatar []byte
+}
+
+type unavailableMusic struct {
+	RootDir string
+	Count   int
 }
 
 func funcMap() template.FuncMap {

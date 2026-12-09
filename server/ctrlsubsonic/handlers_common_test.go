@@ -104,6 +104,53 @@ func TestGetNowPlaying(t *testing.T) {
 	)
 }
 
+func TestUnavailableTracksHidden(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	id := f.trackAB1.SID().String()
+	require.NoError(t, f.dbc.Model(&db.Track{}).Where("id=?", f.trackAB1.ID).UpdateColumn("currently_unavailable", true).Error)
+	call := func(handler handlerSubsonic, values url.Values) *spec.Response {
+		_, req := makeHTTPMock(values, f.admin)
+		return handler(req)
+	}
+	album := call(f.contr.ServeGetAlbum, url.Values{"id": {f.albumAB.SID().String()}})
+	require.Nil(t, album.Error)
+	require.Equal(t, 1, album.Album.TrackCount)
+	require.Len(t, album.Album.Tracks, 1)
+	require.NotEqual(t, id, album.Album.Tracks[0].ID.String())
+	directory := call(f.contr.ServeGetMusicDirectory, url.Values{"id": {f.albumAB.SID().String()}})
+	require.Nil(t, directory.Error)
+	require.Len(t, directory.Directory.Children, 1)
+	require.NotEqual(t, id, directory.Directory.Children[0].ID.String())
+	require.Equal(t, 70, call(f.contr.ServeGetSong, url.Values{"id": {id}}).Error.Code)
+	search := call(f.contr.ServeSearchThree, url.Values{"query": {"\"\""}, "songCount": {"100"}})
+	require.Nil(t, search.Error)
+	require.NotEmpty(t, search.SearchResultThree.Tracks)
+	for _, track := range search.SearchResultThree.Tracks {
+		require.NotEqual(t, id, track.ID.String())
+	}
+	random := call(f.contr.ServeGetRandomSongs, url.Values{"size": {"100"}})
+	require.Nil(t, random.Error)
+	for _, track := range random.RandomTracks.List {
+		require.NotEqual(t, id, track.ID.String())
+	}
+	require.NoError(t, f.dbc.Create(&db.Bookmark{UserID: f.admin.ID, EntryIDType: db.BookmarkEntryTrack, EntryID: f.trackAB1.ID}).Error)
+	bookmarks := call(f.contr.ServeGetBookmarks, url.Values{})
+	require.Nil(t, bookmarks.Error)
+	require.Empty(t, bookmarks.Bookmarks.List)
+	saved := call(f.contr.ServeSavePlayQueue, url.Values{"id": {id, f.trackVA0.SID().String()}, "current": {id}})
+	require.Nil(t, saved.Error)
+	queue := call(f.contr.ServeGetPlayQueue, url.Values{})
+	require.Nil(t, queue.Error)
+	require.Nil(t, queue.PlayQueue.Current)
+	require.Len(t, queue.PlayQueue.List, 1)
+	require.Equal(t, f.trackVA0.ID, queue.PlayQueue.List[0].ID.Value)
+	require.NoError(t, f.dbc.Model(&db.Track{}).Where("id=?", f.trackAB1.ID).UpdateColumn("currently_unavailable", false).Error)
+	require.NotNil(t, call(f.contr.ServeGetSong, url.Values{"id": {id}}).Track)
+	require.Len(t, call(f.contr.ServeGetBookmarks, url.Values{}).Bookmarks.List, 1)
+	require.Len(t, call(f.contr.ServeGetPlayQueue, url.Values{}).PlayQueue.List, 2)
+}
+
 func TestStartScan(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

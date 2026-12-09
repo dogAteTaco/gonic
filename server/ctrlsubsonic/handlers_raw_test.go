@@ -16,7 +16,36 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"go.senan.xyz/gonic/cache"
+	"go.senan.xyz/gonic/db"
+	"go.senan.xyz/gonic/jukebox"
+	"go.senan.xyz/gonic/server/ctrlsubsonic/specidpaths"
 )
+
+func TestUnavailableTrackCannotStream(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.dbc.Model(&db.Track{}).Where("id=?", f.trackAB1.ID).
+		UpdateColumn("currently_unavailable", true).Error)
+
+	for _, path := range []string{"/stream", "/download"} {
+		w, r := makeHTTPMock(url.Values{"id": {f.trackAB1.SID().String()}, "format": {"raw"}}, f.admin)
+		r.URL.Path = path
+		response := f.contr.ServeStream(w, r)
+		require.NotNil(t, response)
+		require.NotNil(t, response.Error)
+		require.Contains(t, response.Error.Message, "currently unavailable")
+		require.Empty(t, w.Body.String())
+	}
+	_, err := specidpaths.LocateMedia(f.dbc, "song", *f.trackAB1.SID())
+	require.ErrorIs(t, err, specidpaths.ErrNotFound)
+	f.contr.jukebox = jukebox.New()
+	for _, action := range []string{"set", "add"} {
+		_, r := makeHTTPMock(url.Values{"id": {f.trackAB1.SID().String()}, "action": {action}}, f.admin)
+		response := f.contr.ServeJukebox(r)
+		require.NotNil(t, response.Error)
+		require.Contains(t, response.Error.Message, "currently unavailable")
+	}
+}
 
 func TestCoverCacheExtMatchesEncode(t *testing.T) {
 	t.Parallel()

@@ -105,6 +105,8 @@ note: `,` is a special character in the environment variable parser. if you wish
 
 ## multiple folders support (v0.15+)
 
+when a scan cannot find previously indexed music, gonic marks the missing tracks unavailable instead of deleting them. their play history, favorites, ratings, blacklists, and bookmarks are retained. unavailable tracks are hidden from library track results and cannot be streamed or added to the jukebox. the admin home page reports affected music paths; reconnect the storage and run another scan to make the tracks available again. administrators can also permanently delete unavailable track records and their associated user data after reviewing a confirmation; music files are not deleted. renaming a file creates a new track record, leaving the old one unavailable with its history until it is deleted or the old path returns. this also applies to files deliberately removed or excluded from scanning. scan errors are logged.
+
 gonic supports multiple music folders. this can be handy if you have your music separated by albums, compilations, singles. or maybe 70s, 80s, 90s. whatever.
 
 on top of that - if you don't decide your folder names, or simply do not want the same name in your subsonic client,

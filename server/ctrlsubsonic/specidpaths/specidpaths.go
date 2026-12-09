@@ -33,6 +33,9 @@ func LocateMedia(dbc *db.DB, mediaType string, id specid.ID) (db.AudioFile, erro
 	if err != nil {
 		return nil, err
 	}
+	if track, ok := file.(*db.Track); ok && track.CurrentlyUnavailable {
+		return nil, ErrNotFound
+	}
 	audio, ok := file.(db.AudioFile)
 	if !ok || audio.AbsPath() == "" {
 		return nil, ErrNotFound
@@ -63,7 +66,7 @@ func Lookup(dbc *db.DB, musicPaths []string, podcastsPath string, path string) (
 		return nil, ErrNotAbs
 	}
 
-	if strings.HasPrefix(path, podcastsPath) {
+	if podcastsPath != "" && fileutil.HasPrefix(path, podcastsPath) {
 		podcastPath, episodeFilename := filepath.Split(path)
 
 		q := dbc.

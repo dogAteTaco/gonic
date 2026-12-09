@@ -17,8 +17,83 @@ import (
 	"go.senan.xyz/gonic/infocache/artistinfocache"
 	"go.senan.xyz/gonic/lastfm"
 	"go.senan.xyz/gonic/lastfm/mockclient"
+	"go.senan.xyz/gonic/mockfs"
+	"go.senan.xyz/gonic/scanner"
 	"go.senan.xyz/gonic/server/ctrladmin/adminui"
 )
+
+func TestHomeShowsUnavailableMusic(t *testing.T) {
+	t.Parallel()
+	m := mockfs.New(t)
+	m.AddItems()
+	m.ScanAndClean()
+	require.NoError(t, m.DB().Model(&db.Track{}).Where("filename=?", "track-0.flac").
+		UpdateColumn("currently_unavailable", true).Error)
+	var user db.User
+	require.NoError(t, m.DB().First(&user).Error)
+	c := &Controller{dbc: m.DB(), scanner: scanner.New(nil, m.DB(), nil, m.TagReader(), "", false, nil)}
+	req := httptest.NewRequest(http.MethodGet, "/admin/home", nil)
+	req = req.WithContext(context.WithValue(req.Context(), CtxUser, &user))
+	page := httptest.NewRecorder()
+	respHandler(adminui.TemplatesFS, func(path string) string { return path })(c.ServeHome).ServeHTTP(page, req)
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Contains(t, page.Body.String(), "unavailable music")
+	require.Contains(t, page.Body.String(), "9 unavailable tracks")
+	require.Contains(t, page.Body.String(), m.TmpDir())
+}
+
+func TestDeleteUnavailableConfirmation(t *testing.T) {
+	t.Parallel()
+	m := mockfs.New(t)
+	m.AddItems()
+	m.ScanAndClean()
+	dbc := m.DB()
+	var tracks []db.Track
+	require.NoError(t, dbc.Preload("Album").Limit(2).Find(&tracks).Error)
+	require.Len(t, tracks, 2)
+	var user db.User
+	require.NoError(t, dbc.First(&user).Error)
+	missing, available := tracks[0], tracks[1]
+	require.NoError(t, dbc.Model(&db.Track{}).Where("id=?", missing.ID).UpdateColumn("currently_unavailable", true).Error)
+	require.NoError(t, dbc.Create(&db.Bookmark{UserID: user.ID, EntryIDType: db.BookmarkEntryTrack, EntryID: missing.ID}).Error)
+	require.NoError(t, dbc.Create(&db.TrackStar{UserID: user.ID, TrackID: missing.ID}).Error)
+	c := &Controller{dbc: dbc, scanner: scanner.New(nil, dbc, nil, m.TagReader(), "", false, nil)}
+	req := httptest.NewRequest(http.MethodGet, "/admin/delete_unavailable", nil)
+	req = req.WithContext(context.WithValue(req.Context(), CtxUser, &user))
+	confirmation := c.ServeDeleteUnavailable(req)
+	require.Equal(t, 1, confirmation.data.UnavailableCount)
+	page := httptest.NewRecorder()
+	respHandler(adminui.TemplatesFS, func(path string) string { return path })(c.ServeDeleteUnavailable).ServeHTTP(page, req)
+	require.Equal(t, http.StatusOK, page.Code)
+	require.Contains(t, page.Body.String(), missing.Album.RootDir)
+	require.Contains(t, page.Body.String(), "1 unavailable tracks")
+	require.Contains(t, page.Body.String(), "play history")
+
+	post := func(fingerprint string) *Response {
+		form := url.Values{"fingerprint": {fingerprint}}
+		r := httptest.NewRequest(http.MethodPost, "/admin/delete_unavailable_do", strings.NewReader(form.Encode()))
+		r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		return c.ServeDeleteUnavailableDo(r)
+	}
+	require.NoError(t, dbc.Model(&db.Track{}).Where("id=?", available.ID).UpdateColumn("currently_unavailable", true).Error)
+	require.Contains(t, post(confirmation.data.UnavailableFingerprint).flashW[0], "changed")
+	require.NoError(t, dbc.Model(&db.Track{}).Where("id=?", available.ID).UpdateColumn("currently_unavailable", false).Error)
+	require.True(t, c.scanner.StartScanning())
+	require.Contains(t, post(confirmation.data.UnavailableFingerprint).flashW[0], "scan")
+	c.scanner.StopScanning()
+	require.Empty(t, post(confirmation.data.UnavailableFingerprint).flashW)
+
+	var count int
+	require.NoError(t, dbc.Model(&db.Track{}).Where("id=?", missing.ID).Count(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, dbc.Model(&db.Track{}).Where("id=?", available.ID).Count(&count).Error)
+	require.Equal(t, 1, count)
+	require.NoError(t, dbc.Model(&db.Bookmark{}).Where("entry_id_type=? AND entry_id=?", db.BookmarkEntryTrack, missing.ID).Count(&count).Error)
+	require.Zero(t, count)
+	require.NoError(t, dbc.Model(&db.TrackStar{}).Where("track_id=?", missing.ID).Count(&count).Error)
+	require.Zero(t, count)
+	require.FileExists(t, missing.AbsPath())
+}
 
 func TestUpdateLastFMLanguage(t *testing.T) {
 	t.Parallel()

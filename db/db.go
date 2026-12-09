@@ -275,6 +275,8 @@ type Track struct {
 	ID                   int `gorm:"primary_key"`
 	CreatedAt            time.Time
 	UpdatedAt            time.Time
+	CurrentlyUnavailable bool `gorm:"not null" sql:"default:0"`
+	LastAvailable        *time.Time
 	Filename             string `gorm:"not null; unique_index:idx_folder_filename" sql:"default: null"`
 	FilenameUDec         string `sql:"default: null"`
 	Album                *Album

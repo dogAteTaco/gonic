@@ -109,11 +109,24 @@ func (db *DB) Migrate(ctx MigrationContext) error {
 		construct(ctx, "202610221200", migrateAddAudioProperties),
 		construct(ctx, "202612051600", migrateAddBlacklist),
 		construct(ctx, "202612061200", migrateAddAlbumBlacklist),
+		construct(ctx, "202612091000", migrateTrackAvailability),
 	}
 
 	return gormigrate.
 		New(db.DB, options, migrations).
 		Migrate()
+}
+
+func migrateTrackAvailability(tx *gorm.DB, _ MigrationContext) error {
+	if !tx.Dialect().HasColumn("tracks", "currently_unavailable") {
+		if err := tx.Exec("ALTER TABLE tracks ADD COLUMN currently_unavailable boolean NOT NULL DEFAULT 0").Error; err != nil {
+			return err
+		}
+	}
+	if !tx.Dialect().HasColumn("tracks", "last_available") {
+		return tx.Exec("ALTER TABLE tracks ADD COLUMN last_available datetime").Error
+	}
+	return nil
 }
 
 func construct(ctx MigrationContext, id string, f func(*gorm.DB, MigrationContext) error) *gormigrate.Migration {

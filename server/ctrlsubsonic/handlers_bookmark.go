@@ -1,8 +1,10 @@
 package ctrlsubsonic
 
 import (
+	"errors"
 	"net/http"
 
+	"github.com/jinzhu/gorm"
 	"go.senan.xyz/gonic/db"
 	"go.senan.xyz/gonic/server/ctrlsubsonic/params"
 	"go.senan.xyz/gonic/server/ctrlsubsonic/spec"
@@ -42,15 +44,13 @@ func (c *Controller) ServeGetBookmarks(r *http.Request) *spec.Response {
 			var track spec.TrackRow
 			err := c.dbc.
 				Scopes(spec.LoadTrackByTags(user.ID)).
-				Find(&track, "id=?", bookmark.EntryID).
+				First(&track, "id=?", bookmark.EntryID).
 				Error
-			if err != nil {
-				/*
-				 * We get here if we have a bookmark for a Track that no longer exists, this should be an
-				 * error because tracks can disappear if the files are moved etc. Just skip the not found
-				 * entry and move on.
-				 */
+			if errors.Is(err, gorm.ErrRecordNotFound) {
 				continue
+			}
+			if err != nil {
+				return spec.NewError(0, "error finding bookmarked track: %v", err)
 			}
 			respBookmark.Entry = spec.NewTrackByTags(client, &track, track.Album)
 		case db.BookmarkEntryPodcastEpisode:

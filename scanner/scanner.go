@@ -98,7 +98,7 @@ func (s *Scanner) ScanAndClean(opts ScanOptions) (*State, error) {
 			return s.scanCallback(st, absPath, d, err)
 		})
 		if err != nil {
-			return nil, fmt.Errorf("walk: %w", err)
+			st.errs = append(st.errs, fmt.Errorf("walk %q: %w", dir, err))
 		}
 	}
 
@@ -108,7 +108,7 @@ func (s *Scanner) ScanAndClean(opts ScanOptions) (*State, error) {
 	if err := s.cleanAlbums(st); err != nil {
 		return nil, fmt.Errorf("clean albums: %w", err)
 	}
-	if err := s.cleanAlbumMetadata(); err != nil {
+	if err := s.cleanAlbumMetadata(st); err != nil {
 		return nil, fmt.Errorf("clean album metadata: %w", err)
 	}
 	if err := s.cleanArtists(st); err != nil {
@@ -346,6 +346,26 @@ func (s *Scanner) scanDir(st *State, absPath string) error {
 		trackMap[t.Filename] = t
 		st.seenTracks[t.ID] = struct{}{}
 	}
+	if len(tracks) > 0 {
+		ids := make([]int64, 0, len(tracks))
+		for _, track := range tracks {
+			ids = append(ids, int64(track.ID))
+		}
+		now := time.Now()
+		if err := s.db.TransactionChunked(ids, func(tx *db.DB, chunk []int64) error {
+			// Leave room for the two update values within SQLite's variable limit.
+			for i := 0; i < len(chunk); i += 997 {
+				part := chunk[i:min(i+997, len(chunk))]
+				if err := tx.Model(&db.Track{}).Where("id IN (?)", part).
+					UpdateColumns(map[string]any{"currently_unavailable": false, "last_available": now}).Error; err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("mark tracks available: %w", err)
+		}
+	}
 
 	type trackUpdate struct {
 		i        int
@@ -525,6 +545,9 @@ func (s *Scanner) populateTrackAndArtists(tx *db.DB, st *State, first bool, albu
 	if track == nil {
 		track = &db.Track{}
 	}
+	now := time.Now()
+	track.CurrentlyUnavailable = false
+	track.LastAvailable = &now
 
 	if err := populateTrack(tx, s.scanEmbeddedCover, album, track, trprops, trags, basename, int(stat.Size()), createTime); err != nil {
 		return fmt.Errorf("process %q: %w", basename, err)
@@ -903,7 +926,9 @@ var trackContributorRoles = []struct {
 
 func (s *Scanner) cleanTracks(st *State) error {
 	start := time.Now()
-	defer func() { log.Printf("finished clean tracks in %s, %d removed", durSince(start), st.TracksMissing()) }()
+	defer func() {
+		log.Printf("finished checking tracks in %s, %d unavailable", durSince(start), st.TracksMissing())
+	}()
 
 	var all []int
 	err := s.db.
@@ -918,14 +943,25 @@ func (s *Scanner) cleanTracks(st *State) error {
 			st.tracksMissing = append(st.tracksMissing, int64(a))
 		}
 	}
+	if len(st.tracksMissing) > 0 {
+		log.Printf("%d tracks are unavailable; preserving their library records and play history", len(st.tracksMissing))
+	}
 	return s.db.TransactionChunked(st.tracksMissing, func(tx *db.DB, chunk []int64) error {
-		return tx.Where(chunk).Delete(&db.Track{}).Error
+		for i := 0; i < len(chunk); i += 998 {
+			part := chunk[i:min(i+998, len(chunk))]
+			if err := tx.Model(&db.Track{}).Where("id IN (?)", part).UpdateColumn("currently_unavailable", true).Error; err != nil {
+				return err
+			}
+		}
+		return nil
 	})
 }
 
 func (s *Scanner) cleanAlbums(st *State) error {
 	start := time.Now()
-	defer func() { log.Printf("finished clean albums in %s, %d removed", durSince(start), st.AlbumsMissing()) }()
+	defer func() {
+		log.Printf("finished checking folders in %s, %d unavailable", durSince(start), st.AlbumsMissing())
+	}()
 
 	var all []int
 	err := s.db.
@@ -940,12 +976,10 @@ func (s *Scanner) cleanAlbums(st *State) error {
 			st.albumsMissing = append(st.albumsMissing, int64(a))
 		}
 	}
-	return s.db.TransactionChunked(st.albumsMissing, func(tx *db.DB, chunk []int64) error {
-		return tx.Where(chunk).Delete(&db.Album{}).Error
-	})
+	return nil
 }
 
-func (s *Scanner) cleanAlbumMetadata() error {
+func (s *Scanner) cleanAlbumMetadata(st *State) error {
 	var numModified int
 
 	start := time.Now()
@@ -958,11 +992,17 @@ func (s *Scanner) cleanAlbumMetadata() error {
 		Model(db.Album{}).
 		Where("id NOT IN ?", subTracks).
 		Where("tag_title != '' OR tag_album_artist != ''").
-		Pluck("id", &emptyAlbumIDs).
-		Error
+		Pluck("id", &emptyAlbumIDs).Error
 	if err != nil {
 		return fmt.Errorf("finding empty albums: %w", err)
 	}
+	seenEmptyAlbumIDs := emptyAlbumIDs[:0]
+	for _, id := range emptyAlbumIDs {
+		if _, seen := st.seenAlbums[id]; seen {
+			seenEmptyAlbumIDs = append(seenEmptyAlbumIDs, id)
+		}
+	}
+	emptyAlbumIDs = seenEmptyAlbumIDs
 	if len(emptyAlbumIDs) == 0 {
 		return nil
 	}
@@ -1015,6 +1055,12 @@ func (s *Scanner) cleanArtists(st *State) error {
 			SELECT artist_id FROM album_credits
 			UNION
 			SELECT artist_id FROM track_credits
+			UNION
+			SELECT artist_id FROM artist_stars
+			UNION
+			SELECT artist_id FROM artist_ratings
+			UNION
+			SELECT artist_id FROM artist_blacklists
 		)
     `)
 	if err := q.Error; err != nil {
@@ -1159,7 +1205,10 @@ func hasIgnoreMarker(dir string) bool {
 }
 
 func symWalk(absPath string, fn fs.WalkDirFunc) error {
-	eval, _ := filepath.EvalSymlinks(absPath)
+	eval, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		return fn(absPath, nil, err)
+	}
 	return filepath.WalkDir(eval, func(subAbs string, d fs.DirEntry, err error) error {
 		subAbs = strings.Replace(subAbs, eval, absPath, 1)
 		return fn(subAbs, d, err)

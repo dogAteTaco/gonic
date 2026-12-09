@@ -100,8 +100,8 @@ func (AlbumRow) TableName() string { return "albums" }
 
 const albumAverageRatingColumn = `(SELECT cast(coalesce(avg(rating), 0)*100 AS INT)/100.0 FROM album_ratings WHERE album_id=albums.id) average_rating`
 
-const albumChildCountColumn = `(SELECT count(1) FROM tracks WHERE tracks.album_id=albums.id) child_count`
-const albumDurationColumn = `(SELECT coalesce(sum(tracks.length), 0) FROM tracks WHERE tracks.album_id=albums.id) duration`
+const albumChildCountColumn = `(SELECT count(1) FROM tracks WHERE tracks.album_id=albums.id AND tracks.currently_unavailable=0) child_count`
+const albumDurationColumn = `(SELECT coalesce(sum(tracks.length), 0) FROM tracks WHERE tracks.album_id=albums.id AND tracks.currently_unavailable=0) duration`
 
 const albumPlayCountColumn = `(SELECT coalesce(sum(track_plays.count), 0) FROM tracks
 	CROSS JOIN track_plays ON track_plays.track_id=tracks.id
@@ -158,6 +158,10 @@ type TrackRow struct {
 
 func (TrackRow) TableName() string { return "tracks" }
 
+func AvailableTracks(q *gorm.DB) *gorm.DB {
+	return q.Where("tracks.currently_unavailable = ?", false)
+}
+
 const trackAverageRatingColumn = `(SELECT cast(coalesce(avg(rating), 0)*100 AS INT)/100.0 FROM track_ratings WHERE track_id=tracks.id) average_rating`
 
 func TrackWithAverageRating(q *gorm.DB) *gorm.DB {
@@ -199,7 +203,7 @@ func GenreWithCounts(q *gorm.DB) *gorm.DB {
 	return q.Select([]string{
 		"genres.*",
 		"(SELECT count(1) FROM album_genres WHERE genre_id=genres.id) album_count",
-		"(SELECT count(1) FROM track_genres WHERE genre_id=genres.id) track_count",
+		"(SELECT count(1) FROM track_genres JOIN tracks ON tracks.id=track_genres.track_id WHERE genre_id=genres.id AND tracks.currently_unavailable=0) track_count",
 	}).
 		Group("genres.id")
 }
