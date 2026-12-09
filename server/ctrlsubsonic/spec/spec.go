@@ -98,6 +98,7 @@ type Response struct {
 	Bookmarks             *Bookmarks             `xml:"bookmarks"             json:"bookmarks,omitempty"`
 	Starred               *Starred               `xml:"starred"               json:"starred,omitempty"`
 	StarredTwo            *StarredTwo            `xml:"starred2"              json:"starred2,omitempty"`
+	Blacklisted           *StarredTwo            `xml:"blacklisted"           json:"blacklisted,omitempty"`
 	TopSongs              *TopSongs              `xml:"topSongs"              json:"topSongs,omitempty"`
 	SimilarSongs          *SimilarSongs          `xml:"similarSongs"          json:"similarSongs,omitempty"`
 	SimilarSongsTwo       *SimilarSongsTwo       `xml:"similarSongs2"         json:"similarSongs2,omitempty"`

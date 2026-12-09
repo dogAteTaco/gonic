@@ -154,6 +154,7 @@ func New(dbc *db.DB, scannr *scanner.Scanner, scanNonAdmin bool, musicPaths []Mu
 	c.Handle("/getArtists", chain(resp(c.ServeGetArtists)))
 	c.Handle("/search3", chain(resp(c.ServeSearchThree)))
 	c.Handle("/getStarred2", chain(resp(c.ServeGetStarredTwo)))
+	c.Handle("/getBlacklisted", chain(resp(c.ServeGetBlacklisted)))
 	c.Handle("/getArtistInfo2", chain(resp(c.ServeGetArtistInfoTwo)))
 	c.Handle("/getAlbumInfo2", chain(resp(c.ServeGetAlbumInfoTwo)))
 

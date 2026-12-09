@@ -1,11 +1,15 @@
 package ctrlsubsonic
 
 import (
+	"encoding/json"
+	"encoding/xml"
+	"net/http/httptest"
 	"net/url"
 	"testing"
 	"testing/synctest"
 
 	"go.senan.xyz/gonic/db"
+	"go.senan.xyz/gonic/server/ctrlsubsonic/spec"
 
 	"github.com/stretchr/testify/require"
 )
@@ -123,6 +127,128 @@ func TestBlacklistAffectsRandomSongsPerUser(t *testing.T) {
 	}
 	for _, id := range artistBTrackIDs {
 		require.Contains(t, adminTrackIDs, id)
+	}
+}
+
+func TestGetBlacklisted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	adminEntries := url.Values{
+		"id":       {f.trackAB1.SID().String(), f.trackVA0.SID().String()},
+		"albumId":  {f.albumAB.SID().String(), f.albumCross.SID().String()},
+		"artistId": {f.artistB.SID().String(), f.artistX.SID().String()},
+	}
+	f.query(t, f.contr.ServeBlacklist, f.admin, adminEntries)
+	f.query(t, f.contr.ServeBlacklist, f.alt, url.Values{
+		"artistId": {f.artistA.SID().String()},
+	})
+
+	get := func(user *db.User, folder string) *spec.StarredTwo {
+		t.Helper()
+		values := url.Values{}
+		if folder != "" {
+			values.Set("musicFolderId", folder)
+		}
+		_, req := makeHTTPMock(values, user)
+		response := f.contr.ServeGetBlacklisted(req)
+		require.Nil(t, response.Error)
+		require.NotNil(t, response.Blacklisted)
+		return response.Blacklisted
+	}
+
+	all := get(f.admin, "")
+	require.Len(t, all.Artists, 2)
+	require.Len(t, all.Albums, 2)
+	require.Len(t, all.Tracks, 2)
+	artistIDs := make([]int, 0, len(all.Artists))
+	for _, artist := range all.Artists {
+		require.True(t, artist.Blacklisted)
+		artistIDs = append(artistIDs, artist.ID.Value)
+	}
+	require.ElementsMatch(t, []int{f.artistB.ID, f.artistX.ID}, artistIDs)
+	for _, album := range all.Albums {
+		require.True(t, album.Blacklisted)
+	}
+	for _, track := range all.Tracks {
+		require.True(t, track.Blacklisted)
+	}
+
+	folder0 := get(f.admin, "0")
+	require.Len(t, folder0.Artists, 1)
+	require.Equal(t, f.artistB.ID, folder0.Artists[0].ID.Value)
+	require.Len(t, folder0.Albums, 1)
+	require.Equal(t, f.albumAB.ID, folder0.Albums[0].ID.Value)
+	require.Len(t, folder0.Tracks, 1)
+	require.Equal(t, f.trackAB1.ID, folder0.Tracks[0].ID.Value)
+
+	folder1 := get(f.admin, "1")
+	require.Len(t, folder1.Artists, 1)
+	require.Equal(t, f.artistX.ID, folder1.Artists[0].ID.Value)
+	require.Len(t, folder1.Albums, 1)
+	require.Equal(t, f.albumCross.ID, folder1.Albums[0].ID.Value)
+	require.Len(t, folder1.Tracks, 1)
+	require.Equal(t, f.trackVA0.ID, folder1.Tracks[0].ID.Value)
+
+	alt := get(f.alt, "1")
+	require.Len(t, alt.Artists, 1)
+	require.Equal(t, f.artistA.ID, alt.Artists[0].ID.Value)
+	require.Empty(t, alt.Albums)
+	require.Empty(t, alt.Tracks)
+
+	f.query(t, f.contr.ServeUnblacklist, f.admin, adminEntries)
+	empty := get(f.admin, "")
+	require.Empty(t, empty.Artists)
+	require.Empty(t, empty.Albums)
+	require.Empty(t, empty.Tracks)
+}
+
+func TestGetBlacklistedRoute(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	f.query(t, f.contr.ServeBlacklist, f.admin, url.Values{
+		"id":       {f.trackAB1.SID().String()},
+		"albumId":  {f.albumAB.SID().String()},
+		"artistId": {f.artistB.SID().String()},
+	})
+	controller, err := New(f.dbc, nil, false, f.contr.musicPaths, "", "", nil, nil, nil, nil, nil, f.contr.transcoder, nil, nil, nil, nil, f.contr.resolveProxyPath)
+	require.NoError(t, err)
+
+	for _, format := range []string{"json", "xml"} {
+		t.Run(format, func(t *testing.T) {
+			values := url.Values{"u": {f.admin.Name}, "p": {f.admin.Password}, "v": {"1"}, "c": {mockClientName}, "f": {format}}
+			req := httptest.NewRequest("GET", "/getBlacklisted?"+values.Encode(), nil)
+			recorder := httptest.NewRecorder()
+			controller.ServeHTTP(recorder, req)
+			require.Equal(t, 200, recorder.Code)
+			if format == "json" {
+				var payload struct {
+					Response spec.Response `json:"subsonic-response"`
+				}
+				require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &payload))
+				require.NotNil(t, payload.Response.Blacklisted)
+				require.Len(t, payload.Response.Blacklisted.Artists, 1)
+				require.Len(t, payload.Response.Blacklisted.Albums, 1)
+				require.Len(t, payload.Response.Blacklisted.Tracks, 1)
+			} else {
+				var response struct {
+					Blacklisted *struct {
+						Artists []struct{} `xml:"artist"`
+						Albums  []struct{} `xml:"album"`
+						Tracks  []struct {
+							ID          string `xml:"id,attr"`
+							Blacklisted bool   `xml:"blacklisted,attr"`
+						} `xml:"song"`
+					} `xml:"blacklisted"`
+				}
+				require.NoError(t, xml.Unmarshal(recorder.Body.Bytes(), &response))
+				require.NotNil(t, response.Blacklisted)
+				require.Len(t, response.Blacklisted.Artists, 1)
+				require.Len(t, response.Blacklisted.Albums, 1)
+				require.Len(t, response.Blacklisted.Tracks, 1)
+				require.Equal(t, f.trackAB1.SID().String(), response.Blacklisted.Tracks[0].ID)
+				require.True(t, response.Blacklisted.Tracks[0].Blacklisted)
+			}
+		})
 	}
 }
 

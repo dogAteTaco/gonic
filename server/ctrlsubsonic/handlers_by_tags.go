@@ -610,6 +610,72 @@ func (c *Controller) ServeGetStarredTwo(r *http.Request) *spec.Response {
 	return sub
 }
 
+func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
+	user := r.Context().Value(CtxUser).(*db.User)
+	params := r.Context().Value(CtxParams).(params.Params)
+	musicFolder := getMusicFolder(c.musicPaths, params)
+	results := &spec.StarredTwo{}
+
+	var artists []*spec.ArtistRow
+	q := c.dbc.
+		Scopes(spec.LoadArtistByTags(user.ID)).
+		Joins("JOIN artist_blacklists ON artist_blacklists.artist_id=artists.id").
+		Joins("LEFT JOIN album_credits ON album_credits.artist_id=artists.id AND album_credits.role=?", db.RoleAlbumArtist).
+		Where("artist_blacklists.user_id=?", user.ID)
+	if musicFolder != "" {
+		q = q.Where(`(EXISTS (
+			SELECT 1 FROM album_credits ac JOIN albums a ON a.id=ac.album_id
+			WHERE ac.artist_id=artists.id AND a.root_dir=?
+		) OR EXISTS (
+			SELECT 1 FROM track_credits tc JOIN tracks t ON t.id=tc.track_id
+			JOIN albums a ON a.id=t.album_id
+			WHERE tc.artist_id=artists.id AND a.root_dir=?
+		))`, musicFolder, musicFolder)
+	}
+	if err := q.Find(&artists).Error; err != nil {
+		return spec.NewError(0, "find artists: %v", err)
+	}
+	for _, artist := range artists {
+		results.Artists = append(results.Artists, spec.NewArtistByTags(artist))
+	}
+
+	var albums []*spec.AlbumRow
+	q = c.dbc.
+		Scopes(spec.LoadAlbumByTags(user.ID), spec.WithAlbumRootDir(musicFolder)).
+		Joins("JOIN album_blacklists ON album_blacklists.album_id=albums.id").
+		Where("album_blacklists.user_id=?", user.ID)
+	if err := q.Find(&albums).Error; err != nil {
+		return spec.NewError(0, "find albums: %v", err)
+	}
+	for _, album := range albums {
+		results.Albums = append(results.Albums, spec.NewAlbumByTags(album, album.Credits))
+	}
+
+	var tracks []*spec.TrackRow
+	q = c.dbc.
+		Scopes(spec.LoadTrackByTags(user.ID)).
+		Joins("JOIN track_blacklists ON track_blacklists.track_id=tracks.id").
+		Where("track_blacklists.user_id=?", user.ID)
+	if musicFolder != "" {
+		q = q.Joins("JOIN albums ON albums.id=tracks.album_id").
+			Scopes(spec.WithAlbumRootDir(musicFolder))
+	}
+	if err := q.Find(&tracks).Error; err != nil {
+		return spec.NewError(0, "find tracks: %v", err)
+	}
+	client := params.GetOr("c", "")
+	transcodeMeta := streamGetTranscodeMeta(c.dbc, user.ID, client)
+	for _, t := range tracks {
+		track := spec.NewTrackByTags(client, t, t.Album)
+		track.TranscodeMeta = transcodeMeta
+		results.Tracks = append(results.Tracks, track)
+	}
+
+	sub := spec.NewResponse()
+	sub.Blacklisted = results
+	return sub
+}
+
 func (c *Controller) genArtistCoverURL(r *http.Request, id *specid.ID, size int) string {
 	coverURL, _ := url.Parse(handlerutil.BaseURL(r))
 	coverURL.Path = c.resolveProxyPath("/rest/getCoverArt")

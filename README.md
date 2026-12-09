@@ -16,6 +16,7 @@
 - support for podcasts (thank you [lxea](https://github.com/lxea/))
 - pretty fast scanning (with my library of ~50k tracks, initial scan takes about 10m, and about 6s after incrementally)
 - multiple users, each with their own transcoding preferences, playlists, top tracks, top artists, etc.
+- per-user blacklists: `/rest/getBlacklisted` returns explicitly blacklisted artists, albums and songs in the same format as `getStarred2`; it accepts `musicFolderId`
 - [last.fm](https://www.last.fm/) scrobbling
 - [listenbrainz](https://listenbrainz.org/) scrobbling (thank you [spezifisch](https://github.com/spezifisch), [lxea](https://github.com/lxea))
 - artist similarities and biographies from the last.fm api
