@@ -81,7 +81,8 @@ func ArtistWithUserData(userID int) func(*gorm.DB) *gorm.DB {
 		return q.
 			Preload("ArtistStar", "user_id=?", userID).
 			Preload("ArtistRating", "user_id=?", userID).
-			Preload("ArtistBlacklist", "user_id=?", userID)
+			Preload("ArtistBlacklist", "user_id=?", userID).
+			Preload("ArtistBacklog", "user_id=?", userID)
 	}
 }
 
@@ -145,7 +146,8 @@ func AlbumWithUserData(userID int) func(*gorm.DB) *gorm.DB {
 		return q.
 			Preload("AlbumStar", "user_id=?", userID).
 			Preload("AlbumRating", "user_id=?", userID).
-			Preload("AlbumBlacklist", "user_id=?", userID)
+			Preload("AlbumBlacklist", "user_id=?", userID).
+			Preload("AlbumBacklog", "user_id=?", userID)
 	}
 }
 
@@ -185,7 +187,8 @@ func TrackWithUserData(userID int) func(*gorm.DB) *gorm.DB {
 		return q.
 			Preload("TrackStar", "user_id=?", userID).
 			Preload("TrackRating", "user_id=?", userID).
-			Preload("TrackBlacklist", "user_id=?", userID)
+			Preload("TrackBlacklist", "user_id=?", userID).
+			Preload("TrackBacklog", "user_id=?", userID)
 	}
 }
 

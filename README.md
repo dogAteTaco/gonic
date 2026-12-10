@@ -17,6 +17,7 @@
 - pretty fast scanning (with my library of ~50k tracks, initial scan takes about 10m, and about 6s after incrementally)
 - multiple users, each with their own transcoding preferences, playlists, top tracks, top artists, etc.
 - per-user blacklists: `/rest/getBlacklisted` returns explicitly blacklisted artists, albums and songs in the same format as `getStarred2`; it accepts `musicFolderId`
+- per-user backlog (things to listen to later): `/rest/backlog` and `/rest/unbacklog` take `id`, `albumId` and `artistId` like `star`/`unstar`; `/rest/getBacklog` returns backlogged artists, albums and songs in the same format as `getStarred2` and accepts `musicFolderId`. entries are flagged with `backlogged="true"`
 - [last.fm](https://www.last.fm/) scrobbling
 - [listenbrainz](https://listenbrainz.org/) scrobbling (thank you [spezifisch](https://github.com/spezifisch), [lxea](https://github.com/lxea))
 - artist similarities and biographies from the last.fm api

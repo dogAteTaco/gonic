@@ -82,6 +82,7 @@ func NewAlbumByFolder(f *AlbumRow) *Album {
 		a.UserRating = f.AlbumRating.Rating
 	}
 	a.Blacklisted = f.AlbumBlacklist != nil
+	a.Backlogged = f.AlbumBacklog != nil
 	if f.Cover != "" {
 		a.CoverID = f.SID()
 	} else if f.EmbeddedCoverTrackID != nil {
@@ -190,6 +191,7 @@ func NewTCTrackByFolder(t *TrackRow, parent *db.Album) *TrackChild {
 		trCh.Starred = &t.TrackStar.StarDate
 	}
 	trCh.Blacklisted = t.TrackBlacklist != nil
+	trCh.Backlogged = t.TrackBacklog != nil
 	if t.TrackRating != nil {
 		trCh.UserRating = t.TrackRating.Rating
 	}

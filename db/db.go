@@ -235,6 +235,7 @@ type Artist struct {
 	ArtistStar      *ArtistStar
 	ArtistRating    *ArtistRating
 	ArtistBlacklist *ArtistBlacklist
+	ArtistBacklog   *ArtistBacklog
 	Info            *ArtistInfo `gorm:"foreignkey:id"`
 }
 
@@ -314,6 +315,7 @@ type Track struct {
 	TrackStar      *TrackStar
 	TrackRating    *TrackRating
 	TrackBlacklist *TrackBlacklist
+	TrackBacklog   *TrackBacklog
 	Play           *TrackPlay
 }
 
@@ -425,6 +427,7 @@ type Album struct {
 	AlbumStar            *AlbumStar
 	AlbumRating          *AlbumRating
 	AlbumBlacklist       *AlbumBlacklist
+	AlbumBacklog         *AlbumBacklog
 	DiscTitles           []*AlbumDiscTitle
 }
 
@@ -582,6 +585,21 @@ type TrackStar struct {
 type TrackBlacklist struct {
 	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
 	TrackID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES tracks(id) ON DELETE CASCADE"`
+}
+
+type TrackBacklog struct {
+	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	TrackID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES tracks(id) ON DELETE CASCADE"`
+}
+
+type AlbumBacklog struct {
+	UserID  int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	AlbumID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES albums(id) ON DELETE CASCADE"`
+}
+
+type ArtistBacklog struct {
+	UserID   int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES users(id) ON DELETE CASCADE"`
+	ArtistID int `gorm:"primary_key; not null" sql:"default: null; type:int REFERENCES artists(id) ON DELETE CASCADE"`
 }
 
 type TrackRating struct {

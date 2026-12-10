@@ -110,6 +110,7 @@ func (db *DB) Migrate(ctx MigrationContext) error {
 		construct(ctx, "202612051600", migrateAddBlacklist),
 		construct(ctx, "202612061200", migrateAddAlbumBlacklist),
 		construct(ctx, "202612091000", migrateTrackAvailability),
+		construct(ctx, "202612101200", migrateAddBacklog),
 	}
 
 	return gormigrate.
@@ -1153,6 +1154,10 @@ func migrateAddAudioProperties(tx *gorm.DB, _ MigrationContext) error {
 
 func migrateAddBlacklist(tx *gorm.DB, _ MigrationContext) error {
 	return tx.AutoMigrate(ArtistBlacklist{}, TrackBlacklist{}).Error
+}
+
+func migrateAddBacklog(tx *gorm.DB, _ MigrationContext) error {
+	return tx.AutoMigrate(ArtistBacklog{}, AlbumBacklog{}, TrackBacklog{}).Error
 }
 
 func migrateAddAlbumBlacklist(tx *gorm.DB, _ MigrationContext) error {

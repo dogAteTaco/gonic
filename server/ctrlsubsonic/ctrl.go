@@ -155,6 +155,7 @@ func New(dbc *db.DB, scannr *scanner.Scanner, scanNonAdmin bool, musicPaths []Mu
 	c.Handle("/search3", chain(resp(c.ServeSearchThree)))
 	c.Handle("/getStarred2", chain(resp(c.ServeGetStarredTwo)))
 	c.Handle("/getBlacklisted", chain(resp(c.ServeGetBlacklisted)))
+	c.Handle("/getBacklog", chain(resp(c.ServeGetBacklog)))
 	c.Handle("/getArtistInfo2", chain(resp(c.ServeGetArtistInfoTwo)))
 	c.Handle("/getAlbumInfo2", chain(resp(c.ServeGetAlbumInfoTwo)))
 
@@ -172,6 +173,8 @@ func New(dbc *db.DB, scannr *scanner.Scanner, scanNonAdmin bool, musicPaths []Mu
 	c.Handle("/unstar", chain(resp(c.ServeUnstar)))
 	c.Handle("/blacklist", chain(resp(c.ServeBlacklist)))
 	c.Handle("/unblacklist", chain(resp(c.ServeUnblacklist)))
+	c.Handle("/backlog", chain(resp(c.ServeBacklog)))
+	c.Handle("/unbacklog", chain(resp(c.ServeUnbacklog)))
 	c.Handle("/setRating", chain(resp(c.ServeSetRating)))
 
 	// podcasts

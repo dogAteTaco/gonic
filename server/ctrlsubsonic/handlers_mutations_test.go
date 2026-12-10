@@ -252,6 +252,47 @@ func TestGetBlacklistedRoute(t *testing.T) {
 	}
 }
 
+func TestBacklog(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	entries := url.Values{
+		"id":       {f.trackAB1.SID().String()},
+		"albumId":  {f.albumAB.SID().String()},
+		"artistId": {f.artistB.SID().String()},
+	}
+	get := func(user *db.User) *spec.StarredTwo {
+		t.Helper()
+		_, req := makeHTTPMock(url.Values{}, user)
+		response := f.contr.ServeGetBacklog(req)
+		require.Nil(t, response.Error)
+		require.NotNil(t, response.Backlog)
+		return response.Backlog
+	}
+
+	f.query(t, f.contr.ServeBacklog, f.admin, entries)
+	f.query(t, f.contr.ServeBacklog, f.admin, entries) // idempotent
+
+	got := get(f.admin)
+	require.Len(t, got.Artists, 1)
+	require.Len(t, got.Albums, 1)
+	require.Len(t, got.Tracks, 1)
+	require.True(t, got.Artists[0].Backlogged)
+	require.True(t, got.Albums[0].Backlogged)
+	require.True(t, got.Tracks[0].Backlogged)
+	require.False(t, got.Tracks[0].Blacklisted)
+
+	other := get(f.alt)
+	require.Empty(t, other.Artists)
+	require.Empty(t, other.Albums)
+	require.Empty(t, other.Tracks)
+
+	f.query(t, f.contr.ServeUnbacklog, f.admin, entries)
+	empty := get(f.admin)
+	require.Empty(t, empty.Artists)
+	require.Empty(t, empty.Albums)
+	require.Empty(t, empty.Tracks)
+}
+
 func TestSetRating(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t)

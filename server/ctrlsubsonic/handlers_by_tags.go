@@ -611,17 +611,42 @@ func (c *Controller) ServeGetStarredTwo(r *http.Request) *spec.Response {
 }
 
 func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
+	results, errResp := c.getMarked(r, "blacklists")
+	if errResp != nil {
+		return errResp
+	}
+	sub := spec.NewResponse()
+	sub.Blacklisted = results
+	return sub
+}
+
+func (c *Controller) ServeGetBacklog(r *http.Request) *spec.Response {
+	results, errResp := c.getMarked(r, "backlogs")
+	if errResp != nil {
+		return errResp
+	}
+	sub := spec.NewResponse()
+	sub.Backlog = results
+	return sub
+}
+
+// getMarked lists the user's artists, albums and tracks stored in the per-user
+// tables named <kind>_<suffix>, where suffix is "blacklists" or "backlogs".
+func (c *Controller) getMarked(r *http.Request, suffix string) (*spec.StarredTwo, *spec.Response) {
 	user := r.Context().Value(CtxUser).(*db.User)
 	params := r.Context().Value(CtxParams).(params.Params)
 	musicFolder := getMusicFolder(c.musicPaths, params)
 	results := &spec.StarredTwo{}
+	artistTable := "artist_" + suffix
+	albumTable := "album_" + suffix
+	trackTable := "track_" + suffix
 
 	var artists []*spec.ArtistRow
 	q := c.dbc.
 		Scopes(spec.LoadArtistByTags(user.ID)).
-		Joins("JOIN artist_blacklists ON artist_blacklists.artist_id=artists.id").
+		Joins("JOIN "+artistTable+" ON "+artistTable+".artist_id=artists.id").
 		Joins("LEFT JOIN album_credits ON album_credits.artist_id=artists.id AND album_credits.role=?", db.RoleAlbumArtist).
-		Where("artist_blacklists.user_id=?", user.ID)
+		Where(artistTable+".user_id=?", user.ID)
 	if musicFolder != "" {
 		q = q.Where(`(EXISTS (
 			SELECT 1 FROM album_credits ac JOIN albums a ON a.id=ac.album_id
@@ -633,7 +658,7 @@ func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
 		))`, musicFolder, musicFolder)
 	}
 	if err := q.Find(&artists).Error; err != nil {
-		return spec.NewError(0, "find artists: %v", err)
+		return nil, spec.NewError(0, "find artists: %v", err)
 	}
 	for _, artist := range artists {
 		results.Artists = append(results.Artists, spec.NewArtistByTags(artist))
@@ -642,10 +667,10 @@ func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
 	var albums []*spec.AlbumRow
 	q = c.dbc.
 		Scopes(spec.LoadAlbumByTags(user.ID), spec.WithAlbumRootDir(musicFolder)).
-		Joins("JOIN album_blacklists ON album_blacklists.album_id=albums.id").
-		Where("album_blacklists.user_id=?", user.ID)
+		Joins("JOIN "+albumTable+" ON "+albumTable+".album_id=albums.id").
+		Where(albumTable+".user_id=?", user.ID)
 	if err := q.Find(&albums).Error; err != nil {
-		return spec.NewError(0, "find albums: %v", err)
+		return nil, spec.NewError(0, "find albums: %v", err)
 	}
 	for _, album := range albums {
 		results.Albums = append(results.Albums, spec.NewAlbumByTags(album, album.Credits))
@@ -654,14 +679,14 @@ func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
 	var tracks []*spec.TrackRow
 	q = c.dbc.
 		Scopes(spec.LoadTrackByTags(user.ID)).
-		Joins("JOIN track_blacklists ON track_blacklists.track_id=tracks.id").
-		Where("track_blacklists.user_id=?", user.ID)
+		Joins("JOIN "+trackTable+" ON "+trackTable+".track_id=tracks.id").
+		Where(trackTable+".user_id=?", user.ID)
 	if musicFolder != "" {
 		q = q.Joins("JOIN albums ON albums.id=tracks.album_id").
 			Scopes(spec.WithAlbumRootDir(musicFolder))
 	}
 	if err := q.Find(&tracks).Error; err != nil {
-		return spec.NewError(0, "find tracks: %v", err)
+		return nil, spec.NewError(0, "find tracks: %v", err)
 	}
 	client := params.GetOr("c", "")
 	transcodeMeta := streamGetTranscodeMeta(c.dbc, user.ID, client)
@@ -671,9 +696,7 @@ func (c *Controller) ServeGetBlacklisted(r *http.Request) *spec.Response {
 		results.Tracks = append(results.Tracks, track)
 	}
 
-	sub := spec.NewResponse()
-	sub.Blacklisted = results
-	return sub
+	return results, nil
 }
 
 func (c *Controller) genArtistCoverURL(r *http.Request, id *specid.ID, size int) string {
@@ -1135,6 +1158,54 @@ func (c *Controller) setBlacklist(r *http.Request, blacklist bool) *spec.Respons
 			}
 		} else if err := c.dbc.Where("user_id=? AND track_id=?", entry.UserID, entry.TrackID).Delete(db.TrackBlacklist{}).Error; err != nil {
 			return spec.NewError(0, "delete track blacklist entry: %v", err)
+		}
+	}
+
+	return spec.NewResponse()
+}
+
+func (c *Controller) ServeBacklog(r *http.Request) *spec.Response {
+	return c.setBacklog(r, true)
+}
+
+func (c *Controller) ServeUnbacklog(r *http.Request) *spec.Response {
+	return c.setBacklog(r, false)
+}
+
+func (c *Controller) setBacklog(r *http.Request, backlog bool) *spec.Response {
+	params := r.Context().Value(CtxParams).(params.Params)
+	user := r.Context().Value(CtxUser).(*db.User)
+
+	for _, id := range idsOfType(params, specid.Album) {
+		entry := db.AlbumBacklog{UserID: user.ID, AlbumID: id}
+		if backlog {
+			if err := c.dbc.Where("user_id=? AND album_id=?", entry.UserID, entry.AlbumID).FirstOrCreate(&entry).Error; err != nil {
+				return spec.NewError(0, "save album backlog entry: %v", err)
+			}
+		} else if err := c.dbc.Where("user_id=? AND album_id=?", entry.UserID, entry.AlbumID).Delete(db.AlbumBacklog{}).Error; err != nil {
+			return spec.NewError(0, "delete album backlog entry: %v", err)
+		}
+	}
+
+	for _, id := range idsOfType(params, specid.Artist) {
+		entry := db.ArtistBacklog{UserID: user.ID, ArtistID: id}
+		if backlog {
+			if err := c.dbc.Where("user_id=? AND artist_id=?", entry.UserID, entry.ArtistID).FirstOrCreate(&entry).Error; err != nil {
+				return spec.NewError(0, "save artist backlog entry: %v", err)
+			}
+		} else if err := c.dbc.Where("user_id=? AND artist_id=?", entry.UserID, entry.ArtistID).Delete(db.ArtistBacklog{}).Error; err != nil {
+			return spec.NewError(0, "delete artist backlog entry: %v", err)
+		}
+	}
+
+	for _, id := range idsOfType(params, specid.Track) {
+		entry := db.TrackBacklog{UserID: user.ID, TrackID: id}
+		if backlog {
+			if err := c.dbc.Where("user_id=? AND track_id=?", entry.UserID, entry.TrackID).FirstOrCreate(&entry).Error; err != nil {
+				return spec.NewError(0, "save track backlog entry: %v", err)
+			}
+		} else if err := c.dbc.Where("user_id=? AND track_id=?", entry.UserID, entry.TrackID).Delete(db.TrackBacklog{}).Error; err != nil {
+			return spec.NewError(0, "delete track backlog entry: %v", err)
 		}
 	}
 

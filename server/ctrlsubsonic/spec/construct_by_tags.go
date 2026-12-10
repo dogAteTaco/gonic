@@ -77,6 +77,7 @@ func NewAlbumByTags(a *AlbumRow, credits []*db.AlbumCredit) *Album {
 		ret.UserRating = a.AlbumRating.Rating
 	}
 	ret.Blacklisted = a.AlbumBlacklist != nil
+	ret.Backlogged = a.AlbumBacklog != nil
 
 	albumArtists := filterAlbumCreditsByRole(credits, db.RoleAlbumArtist)
 	slices.SortFunc(albumArtists, func(a, b *db.AlbumCredit) int { return cmp.Compare(a.ArtistID, b.ArtistID) })
@@ -164,6 +165,7 @@ func NewTrackByTags(client string, t *TrackRow, album *db.Album) *TrackChild {
 		ret.Starred = &t.TrackStar.StarDate
 	}
 	ret.Blacklisted = t.TrackBlacklist != nil
+	ret.Backlogged = t.TrackBacklog != nil
 	if t.TrackRating != nil {
 		ret.UserRating = t.TrackRating.Rating
 	}
@@ -276,6 +278,7 @@ func NewArtistByTags(a *ArtistRow) *Artist {
 		r.Starred = &a.ArtistStar.StarDate
 	}
 	r.Blacklisted = a.ArtistBlacklist != nil
+	r.Backlogged = a.ArtistBacklog != nil
 	if a.ArtistRating != nil {
 		r.UserRating = a.ArtistRating.Rating
 	}

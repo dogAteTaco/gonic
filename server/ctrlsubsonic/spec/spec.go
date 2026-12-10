@@ -99,6 +99,7 @@ type Response struct {
 	Starred               *Starred               `xml:"starred"               json:"starred,omitempty"`
 	StarredTwo            *StarredTwo            `xml:"starred2"              json:"starred2,omitempty"`
 	Blacklisted           *StarredTwo            `xml:"blacklisted"           json:"blacklisted,omitempty"`
+	Backlog               *StarredTwo            `xml:"backlog"               json:"backlog,omitempty"`
 	TopSongs              *TopSongs              `xml:"topSongs"              json:"topSongs,omitempty"`
 	SimilarSongs          *SimilarSongs          `xml:"similarSongs"          json:"similarSongs,omitempty"`
 	SimilarSongsTwo       *SimilarSongsTwo       `xml:"similarSongs2"         json:"similarSongs2,omitempty"`
@@ -215,6 +216,7 @@ type Album struct {
 	// star / rating
 	Starred       *time.Time `xml:"starred,attr,omitempty"         json:"starred,omitempty"`
 	Blacklisted   bool       `xml:"blacklisted,attr,omitempty"     json:"blacklisted,omitempty"`
+	Backlogged    bool       `xml:"backlogged,attr,omitempty"     json:"backlogged,omitempty"`
 	UserRating    int        `xml:"userRating,attr,omitempty"      json:"userRating,omitempty"`
 	AverageRating float64    `xml:"averageRating,attr,omitempty"   json:"averageRating,omitempty"`
 }
@@ -284,6 +286,7 @@ type TrackChild struct {
 	// star / rating
 	Starred       *time.Time `xml:"starred,attr,omitempty"         json:"starred,omitempty"`
 	Blacklisted   bool       `xml:"blacklisted,attr,omitempty"     json:"blacklisted,omitempty"`
+	Backlogged    bool       `xml:"backlogged,attr,omitempty"     json:"backlogged,omitempty"`
 	UserRating    int        `xml:"userRating,attr,omitempty"      json:"userRating,omitempty"`
 	AverageRating float64    `xml:"averageRating,attr,omitempty"   json:"averageRating,omitempty"`
 
@@ -312,6 +315,7 @@ type Artist struct {
 	// star / rating
 	Starred       *time.Time `xml:"starred,attr,omitempty"       json:"starred,omitempty"`
 	Blacklisted   bool       `xml:"blacklisted,attr,omitempty"   json:"blacklisted,omitempty"`
+	Backlogged    bool       `xml:"backlogged,attr,omitempty"   json:"backlogged,omitempty"`
 	UserRating    int        `xml:"userRating,attr,omitempty"    json:"userRating,omitempty"`
 	AverageRating float64    `xml:"averageRating,attr,omitempty" json:"averageRating,omitempty"`
 }
